@@ -127,3 +127,18 @@ This document records every modification, milestone progress, test verification,
   - `npm --prefix server test`: **2 test suites passed, 26 passed, 26 total (6.48s)**.
   - `npm --prefix client run build`: **0 errors, built in 874ms**.
 - **Status:** Complete.
+
+---
+
+### [2026-11-23] Entry 06: Local Git Repository Initialization & Initial Commit
+- **Author:** Manan Jain, Lakshya Jain, Engineering Mentor
+- **Tasks Completed:**
+  1. Initialized local Git repository on `main` branch (`git init -b main`).
+  2. Verified `.gitignore` rules:
+     - Confirmed that `.env` files (both `server/.env` and `client/.env`) are strictly ignored.
+     - Confirmed all `node_modules/` folders and build artifacts are excluded.
+  3. Created root initial commit (`c3a96be`):
+     - 83 files, 18,125 insertions.
+     - Staged clean source tree, master implementation plan, work log, test suites, and models.
+  4. Prepared repository for remote linking (`git remote add origin <url>`).
+- **Status:** Complete (Ready to push to GitHub remote).
