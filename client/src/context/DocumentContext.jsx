@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback } from 'react';
-import api from '../services/api';
+import { documentService, branchService, versionService } from '../services';
 
 const DocumentContext = createContext(null);
 
@@ -16,28 +16,26 @@ export function DocumentProvider({ children }) {
   const fetchMyDocuments = useCallback(async (filters = {}) => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (filters.search) params.set('search', filters.search);
-      if (filters.status && filters.status !== 'all') params.set('status', filters.status);
-      if (filters.tag && filters.tag !== 'all') params.set('tag', filters.tag);
-      if (filters.role && filters.role !== 'all') params.set('role', filters.role);
-      const qs = params.toString();
-      const res = await api.get(`/documents/my${qs ? `?${qs}` : ''}`);
-      setMyDocuments(res.data);
+      const data = await documentService.listMy(filters);
+      setMyDocuments(data);
+      return data;
     } catch (err) {
       console.error('Failed to fetch my documents:', err);
+      return [];
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const fetchPublicDocuments = useCallback(async () => {
+  const fetchPublicDocuments = useCallback(async (filters = {}) => {
     setLoading(true);
     try {
-      const res = await api.get('/documents/public');
-      setPublicDocuments(res.data);
+      const data = await documentService.listPublic(filters);
+      setPublicDocuments(data);
+      return data;
     } catch (err) {
       console.error('Failed to fetch public documents:', err);
+      return [];
     } finally {
       setLoading(false);
     }
@@ -46,15 +44,15 @@ export function DocumentProvider({ children }) {
   const fetchDocument = useCallback(async (id) => {
     setLoading(true);
     try {
-      const res = await api.get(`/documents/${id}`);
-      setCurrentDocument(res.data.document);
-      setCurrentVersion(res.data.currentVersion);
-      if (res.data.branches) {
-        setBranches(res.data.branches);
+      const data = await documentService.getById(id);
+      setCurrentDocument(data.document);
+      setCurrentVersion(data.currentVersion);
+      if (data.branches) {
+        setBranches(data.branches);
       }
-      const initialBranch = res.data.document?.defaultBranch || 'main';
+      const initialBranch = data.document?.defaultBranch || 'main';
       setCurrentBranch(initialBranch);
-      return res.data;
+      return data;
     } catch (err) {
       console.error('Failed to fetch document:', err);
       throw err;
@@ -65,53 +63,69 @@ export function DocumentProvider({ children }) {
 
   const fetchBranches = useCallback(async (docId) => {
     try {
-      const res = await api.get(`/documents/${docId}/branches`);
-      setBranches(res.data);
-      return res.data;
+      const data = await branchService.list(docId);
+      setBranches(data);
+      return data;
     } catch (err) {
       console.error('Failed to fetch branches:', err);
+      return [];
     }
   }, []);
 
   const createBranch = useCallback(async (docId, name, fromVersionId) => {
-    const res = await api.post(`/documents/${docId}/branches`, {
-      name,
-      fromVersionId,
-    });
+    const data = await branchService.create(docId, { name, fromVersionId });
     setBranches((prev) => {
-      const exists = prev.some((b) => b.name === res.data.branch.name);
-      return exists ? prev : [...prev, res.data.branch];
+      const exists = prev.some((b) => b.name === data.branch.name);
+      return exists ? prev : [...prev, data.branch];
     });
-    return res.data.branch;
+    return data.branch;
   }, []);
 
   const fetchVersions = useCallback(async (docId, page = 1, branch = null) => {
     try {
-      const branchParam = branch ? `&branch=${encodeURIComponent(branch)}` : '';
-      const res = await api.get(`/documents/${docId}/versions?page=${page}&limit=50${branchParam}`);
-      setVersions(res.data.versions);
-      return res.data;
+      const data = await versionService.listVersions(docId, page, branch);
+      setVersions(data.versions || []);
+      return data;
     } catch (err) {
       console.error('Failed to fetch versions:', err);
+      return { versions: [] };
     }
   }, []);
 
   const selectVersion = useCallback(async (versionId) => {
     try {
-      const res = await api.get(`/versions/${versionId}`);
-      setCurrentVersion(res.data.version);
-      return res.data.version;
+      const data = await versionService.getVersion(versionId);
+      setCurrentVersion(data.version);
+      return data.version;
     } catch (err) {
       console.error('Failed to fetch version:', err);
+      return null;
     }
   }, []);
 
   return (
     <DocumentContext.Provider
       value={{
-        myDocuments, publicDocuments, currentDocument, currentVersion, versions, branches, currentBranch, loading,
-        fetchMyDocuments, fetchPublicDocuments, fetchDocument, fetchVersions, fetchBranches, createBranch, selectVersion,
-        setCurrentDocument, setCurrentVersion, setVersions, setBranches, setCurrentBranch,
+        myDocuments,
+        publicDocuments,
+        currentDocument,
+        currentVersion,
+        versions,
+        branches,
+        currentBranch,
+        loading,
+        fetchMyDocuments,
+        fetchPublicDocuments,
+        fetchDocument,
+        fetchVersions,
+        fetchBranches,
+        createBranch,
+        selectVersion,
+        setCurrentDocument,
+        setCurrentVersion,
+        setVersions,
+        setBranches,
+        setCurrentBranch,
       }}
     >
       {children}

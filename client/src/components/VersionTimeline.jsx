@@ -1,21 +1,24 @@
 import { CheckCircle, Clock, User, RotateCcw, GitBranch } from 'lucide-react';
+import { formatShortTime } from '../utils/format';
 
-export default function VersionTimeline({ versions, currentVersionId, selectedVersionId, onSelect, onCompareSelect, compareSelection }) {
+export default function VersionTimeline({
+  versions,
+  currentVersionId,
+  selectedVersionId,
+  onSelect,
+  onCompareSelect,
+  compareSelection,
+}) {
   if (!versions || versions.length === 0) {
     return (
-      <div className="p-6 text-sm text-gray-400 text-center">
-        <div className="w-10 h-10 mx-auto mb-3 bg-gray-100 rounded-full flex items-center justify-center">
-          <Clock className="h-5 w-5 text-gray-300" />
+      <div className="p-6 text-sm text-[#9292A5] text-center">
+        <div className="w-10 h-10 mx-auto mb-3 bg-[#F0F0F5] rounded-full flex items-center justify-center">
+          <Clock className="h-5 w-5 text-[#9292A5]" />
         </div>
         No versions yet.
       </div>
     );
   }
-
-  const formatDate = (dateStr) => {
-    const d = new Date(dateStr);
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  };
 
   return (
     <div className="space-y-1.5">
@@ -28,60 +31,58 @@ export default function VersionTimeline({ versions, currentVersionId, selectedVe
         return (
           <div
             key={v._id}
-            className={`relative p-3 rounded-xl cursor-pointer transition-all border ${
-              isSelected
-                ? 'bg-brand-50 border-brand-200 shadow-sm'
-                : 'bg-white border-gray-100 hover:bg-gray-50 hover:border-gray-200'
-            }`}
             onClick={() => onSelect(v._id)}
+            className={`relative p-3 rounded-xl cursor-pointer transition-colors border ${
+              isSelected
+                ? 'bg-[#E9E5FF]/70 border-[#A69AEF]'
+                : 'bg-white border-[#E3E3EA] hover:bg-[#F0F0F5]/70'
+            }`}
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className={`text-sm font-semibold ${isSelected ? 'text-brand-700' : 'text-gray-900'}`}>v{v.versionNumber}</span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-sm font-bold text-[#36364A]">v{v.versionNumber}</span>
                   {v.branchName && (
-                    <span className="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium bg-purple-50 text-purple-700 border border-purple-200 rounded-md">
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-[#E9E5FF] text-[#403F5E] rounded-md">
                       <GitBranch className="h-2.5 w-2.5" />
                       {v.branchName}
                     </span>
                   )}
                   {isCurrent && (
-                    <span className="px-1.5 py-0.5 text-[10px] font-medium bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-md">
-                      LATEST
+                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md">
+                      HEAD
                     </span>
                   )}
-                  {v.isApproved && (
-                    <CheckCircle className="h-3.5 w-3.5 text-emerald-500" />
-                  )}
-                  {isRollback && (
-                    <RotateCcw className="h-3.5 w-3.5 text-amber-500" />
-                  )}
+                  {v.isApproved && <CheckCircle className="h-3.5 w-3.5 text-emerald-600" title="Approved" />}
+                  {isRollback && <RotateCcw className="h-3.5 w-3.5 text-amber-600" title="Rollback version" />}
                 </div>
-                <p className="text-xs text-gray-500 mt-1 truncate">{v.message}</p>
-                <div className="flex items-center gap-2 mt-1.5 text-[11px] text-gray-400">
-                  <span className="flex items-center gap-1">
+                <p className="text-xs text-[#36364A] mt-1 truncate">{v.message}</p>
+                <div className="flex items-center gap-2.5 mt-1.5 text-[11px] text-[#9292A5]">
+                  <span className="flex items-center gap-1 truncate">
                     <User className="h-3 w-3" />
                     {v.author?.username || 'Unknown'}
                   </span>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 flex-shrink-0">
                     <Clock className="h-3 w-3" />
-                    {formatDate(v.createdAt)}
+                    {formatShortTime(v.createdAt)}
                   </span>
                 </div>
               </div>
-              <div className="flex-shrink-0 pt-0.5">
-                <input
-                  type="checkbox"
-                  checked={isCompareSelected || false}
-                  onChange={(e) => {
-                    e.stopPropagation();
-                    onCompareSelect(v._id);
-                  }}
-                  onClick={(e) => e.stopPropagation()}
-                  className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500 focus:ring-offset-0 cursor-pointer accent-brand-600"
-                  title="Select for comparison"
-                />
-              </div>
+              {onCompareSelect && (
+                <div className="flex-shrink-0 pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(isCompareSelected)}
+                    onChange={(e) => {
+                      e.stopPropagation();
+                      onCompareSelect(v._id);
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="h-4 w-4 rounded border-[#E3E3EA] accent-[#403F5E] cursor-pointer"
+                    title="Select for diff comparison"
+                  />
+                </div>
+              )}
             </div>
           </div>
         );

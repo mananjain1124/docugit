@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Columns, AlignJustify } from 'lucide-react';
 
 export default function DiffViewer({ diffData }) {
-  const [viewMode, setViewMode] = useState('inline'); // 'inline' | 'split'
+  const [viewMode, setViewMode] = useState('inline');
 
   if (!diffData || !diffData.changes || diffData.changes.length === 0) {
     return (
-      <div className="text-center text-gray-400 py-12 bg-gray-50 border border-gray-200 rounded-xl">
-        No diff data available.
+      <div className="text-center text-[#9292A5] py-10 bg-[#F0F0F5]/60 border border-[#E3E3EA] rounded-xl text-sm">
+        No line differences found.
       </div>
     );
   }
@@ -16,39 +16,35 @@ export default function DiffViewer({ diffData }) {
 
   return (
     <div>
-      {/* ── Stats + View Toggle ─────────────────────────────── */}
-      <div className="flex items-center justify-between mb-4 p-3.5 bg-white rounded-xl border border-gray-200 shadow-card">
-        <div className="flex items-center gap-5 text-sm font-medium">
-          <span className="flex items-center gap-2 text-emerald-700">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-3 p-3 bg-[#F0F0F5]/70 rounded-xl border border-[#E3E3EA]">
+        <div className="flex items-center gap-4 text-xs font-semibold">
+          <span className="flex items-center gap-1.5 text-emerald-700">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
             +{stats.additions} additions
           </span>
-          <span className="flex items-center gap-2 text-red-700">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block"></span>
+          <span className="flex items-center gap-1.5 text-red-700">
+            <span className="w-2 h-2 rounded-full bg-red-500" />
             -{stats.deletions} deletions
           </span>
-          <span className="text-gray-400 text-xs">{stats.unchanged} unchanged</span>
+          <span className="text-[#9292A5] font-medium">{stats.unchanged} unchanged</span>
         </div>
 
-        {/* View mode selector */}
-        <div className="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5">
+        <div className="flex items-center gap-1 bg-white border border-[#E3E3EA] rounded-lg p-0.5">
           <button
+            type="button"
             onClick={() => setViewMode('inline')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-              viewMode === 'inline'
-                ? 'bg-white text-gray-900 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700'
+            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+              viewMode === 'inline' ? 'bg-[#E9E5FF] text-[#36364A]' : 'text-[#9292A5] hover:text-[#36364A]'
             }`}
           >
             <AlignJustify className="h-3.5 w-3.5" />
-            Inline
+            Unified
           </button>
           <button
+            type="button"
             onClick={() => setViewMode('split')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-              viewMode === 'split'
-                ? 'bg-white text-gray-900 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700'
+            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+              viewMode === 'split' ? 'bg-[#E9E5FF] text-[#36364A]' : 'text-[#9292A5] hover:text-[#36364A]'
             }`}
           >
             <Columns className="h-3.5 w-3.5" />
@@ -57,46 +53,37 @@ export default function DiffViewer({ diffData }) {
         </div>
       </div>
 
-      {/* ── Diff Content ───────────────────────────────────── */}
-      <div className="rounded-xl border border-gray-200 overflow-hidden bg-white shadow-card">
-        {viewMode === 'inline'
-          ? <InlineDiff changes={changes} />
-          : <SplitDiff changes={changes} />
-        }
+      <div className="rounded-xl border border-[#E3E3EA] overflow-hidden bg-white">
+        {viewMode === 'inline' ? <InlineDiff changes={changes} /> : <SplitDiff changes={changes} />}
       </div>
     </div>
   );
 }
 
-/* ── Inline View ───────────────────────────────────────────── */
 function InlineDiff({ changes }) {
   return (
     <div className="font-mono text-xs overflow-x-auto">
-      {/* Header */}
-      <div className="grid bg-gray-50 border-b border-gray-200 text-gray-400 text-[10px] font-semibold uppercase tracking-wider px-2 py-2">
+      <div className="grid bg-[#F0F0F5] border-b border-[#E3E3EA] text-[#9292A5] text-[10px] font-bold uppercase tracking-wider px-2 py-2">
         <div className="grid grid-cols-[48px_48px_24px_1fr]">
           <span className="text-center">Old</span>
           <span className="text-center">New</span>
-          <span></span>
+          <span />
           <span className="pl-2">Content</span>
         </div>
       </div>
 
       {changes.map((change, i) => (
-        <div
-          key={i}
-          className={`grid grid-cols-[48px_48px_24px_1fr] items-stretch ${getLineBg(change.type)}`}
-        >
-          <span className="text-right pr-3 py-0.5 text-gray-400 select-none border-r border-gray-100 text-[11px] leading-5">
+        <div key={i} className={`grid grid-cols-[48px_48px_24px_1fr] items-stretch ${getLineBg(change.type)}`}>
+          <span className="text-right pr-3 py-0.5 text-[#9292A5] select-none border-r border-[#E3E3EA]/60 text-[11px] leading-5">
             {change.oldLineNumber ?? ''}
           </span>
-          <span className="text-right pr-3 py-0.5 text-gray-400 select-none border-r border-gray-100 text-[11px] leading-5">
+          <span className="text-right pr-3 py-0.5 text-[#9292A5] select-none border-r border-[#E3E3EA]/60 text-[11px] leading-5">
             {change.newLineNumber ?? ''}
           </span>
           <span className={`text-center py-0.5 font-bold text-[11px] leading-5 select-none ${getLineSymbolColor(change.type)}`}>
             {change.type === 'added' ? '+' : change.type === 'removed' ? '-' : ' '}
           </span>
-          <span className="pl-3 py-0.5 whitespace-pre-wrap break-all leading-5 text-[12px] text-gray-800">
+          <span className="pl-3 py-0.5 whitespace-pre-wrap break-all leading-5 text-[12px] text-[#36364A]">
             {change.value}
           </span>
         </div>
@@ -105,22 +92,18 @@ function InlineDiff({ changes }) {
   );
 }
 
-/* ── Split View ────────────────────────────────────────────── */
 function SplitDiff({ changes }) {
-  // Build paired left (old) / right (new) lines
   const leftLines = [];
   const rightLines = [];
 
   let i = 0;
   while (i < changes.length) {
     const c = changes[i];
-
     if (c.type === 'unchanged') {
       leftLines.push(c);
       rightLines.push(c);
       i++;
     } else if (c.type === 'removed') {
-      // Peek ahead — if next line is 'added', pair them
       const next = changes[i + 1];
       if (next && next.type === 'added') {
         leftLines.push(c);
@@ -141,20 +124,18 @@ function SplitDiff({ changes }) {
   }
 
   return (
-    <div className="font-mono text-xs flex divide-x divide-gray-200 overflow-x-auto">
-      {/* Left (Old) */}
-      <div className="w-1/2 min-w-0">
-        <div className="bg-red-50 border-b border-gray-200 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-red-600/70">
-          Old Version
+    <div className="font-mono text-xs flex divide-x divide-[#E3E3EA] overflow-x-auto">
+      <div className="w-1/2 min-w-[280px]">
+        <div className="bg-red-50/70 border-b border-[#E3E3EA] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-red-700">
+          Old / Target
         </div>
         {leftLines.map((c, idx) => (
           <SplitLine key={idx} change={c} side="left" />
         ))}
       </div>
-      {/* Right (New) */}
-      <div className="w-1/2 min-w-0">
-        <div className="bg-emerald-50 border-b border-gray-200 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-emerald-600/70">
-          New Version
+      <div className="w-1/2 min-w-[280px]">
+        <div className="bg-emerald-50/70 border-b border-[#E3E3EA] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+          New / Source
         </div>
         {rightLines.map((c, idx) => (
           <SplitLine key={idx} change={c} side="right" />
@@ -168,38 +149,42 @@ function SplitLine({ change, side }) {
   const lineNum = side === 'left' ? change.oldLineNumber : change.newLineNumber;
   if (change.type === 'empty') {
     return (
-      <div className="flex bg-gray-50/50 min-h-[22px]">
-        <span className="w-10 flex-shrink-0 text-right pr-2 text-gray-300 select-none border-r border-gray-100 text-[11px] leading-5 py-0.5">
-        </span>
+      <div className="flex bg-[#F0F0F5]/50 min-h-[22px]">
+        <span className="w-10 flex-shrink-0 text-right pr-2 text-[#9292A5] select-none border-r border-[#E3E3EA]/60 text-[11px] leading-5 py-0.5" />
         <span className="flex-1 px-2 py-0.5 leading-5" />
       </div>
     );
   }
   return (
     <div className={`flex ${getLineBg(change.type)} min-h-[22px]`}>
-      <span className="w-10 flex-shrink-0 text-right pr-2 text-gray-400 select-none border-r border-gray-100 text-[11px] leading-5 py-0.5">
+      <span className="w-10 flex-shrink-0 text-right pr-2 text-[#9292A5] select-none border-r border-[#E3E3EA]/60 text-[11px] leading-5 py-0.5">
         {lineNum ?? ''}
       </span>
-      <span className="flex-1 px-2 py-0.5 whitespace-pre-wrap break-all leading-5 text-[12px] text-gray-800">
+      <span className="flex-1 px-2 py-0.5 whitespace-pre-wrap break-all leading-5 text-[12px] text-[#36364A]">
         {change.value}
       </span>
     </div>
   );
 }
 
-/* ── Helpers ───────────────────────────────────────────────── */
 function getLineBg(type) {
   switch (type) {
-    case 'added':   return 'bg-emerald-50 border-l-2 border-emerald-500';
-    case 'removed': return 'bg-red-50 border-l-2 border-red-500';
-    default:        return 'border-l-2 border-transparent';
+    case 'added':
+      return 'bg-emerald-50/70 border-l-2 border-emerald-500';
+    case 'removed':
+      return 'bg-red-50/70 border-l-2 border-red-500';
+    default:
+      return 'border-l-2 border-transparent';
   }
 }
 
 function getLineSymbolColor(type) {
   switch (type) {
-    case 'added':   return 'text-emerald-600';
-    case 'removed': return 'text-red-600';
-    default:        return 'text-gray-300';
+    case 'added':
+      return 'text-emerald-700';
+    case 'removed':
+      return 'text-red-700';
+    default:
+      return 'text-[#9292A5]';
   }
 }

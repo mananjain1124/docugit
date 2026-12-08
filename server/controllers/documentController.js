@@ -6,7 +6,7 @@ const { createInitialVersion, createVersion } = require('../services/versionServ
 const { listBranches } = require('../services/branchService');
 const { logAction } = require('../services/auditService');
 const { notifyUsers } = require('../services/notificationService');
-const pdfParse = require('pdf-parse');
+const { PDFParse } = require('pdf-parse');
 const mammoth = require('mammoth');
 const WordExtractor = require('word-extractor');
 
@@ -83,18 +83,28 @@ exports.uploadDocument = async (req, res, next) => {
     if (ext === 'txt' || ext === 'md') {
       content = req.file.buffer.toString('utf-8');
     } else if (ext === 'pdf') {
+      let parser = null;
       try {
-        const pdfData = await pdfParse(req.file.buffer);
-        content = pdfData.text;
+        parser = new PDFParse({ data: req.file.buffer });
+        const pdfData = await parser.getText();
+        content = (pdfData.text || '').trim();
       } catch (pdfErr) {
         console.error('PDF parse error:', pdfErr.message);
         return res.status(400).json({ error: 'Failed to parse PDF. It may be corrupted or password-protected.' });
+      } finally {
+        if (parser) {
+          await parser.destroy().catch(() => {});
+        }
       }
     } else if (ext === 'docx') {
-      // .docx — Modern Word format (XML-based)
+      // .docx — Preserve headings, lists, emphasis, and paragraph structure as clean Markdown
       try {
-        const result = await mammoth.extractRawText({ buffer: req.file.buffer });
-        content = result.value;
+        const mdResult = await mammoth.convertToMarkdown({ buffer: req.file.buffer });
+        content = (mdResult.value || '').trim();
+        if (!content) {
+          const rawResult = await mammoth.extractRawText({ buffer: req.file.buffer });
+          content = (rawResult.value || '').trim();
+        }
       } catch (docxErr) {
         console.error('DOCX parse error:', docxErr.message);
         return res.status(400).json({ error: 'Failed to parse .docx file. It may be corrupted.' });

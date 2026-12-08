@@ -358,4 +358,19 @@ describe('=== Integration Tests: Merge Requests, Conflict Resolution, Workflow, 
     expect(analyticsRes.body.summary.mergedMergeRequests).toBe(2);
     expect(analyticsRes.body.workflowBreakdown.Published).toBe(1);
   });
+
+  test('6. PDF upload extracts text cleanly using pdf-parse v2', async () => {
+    const minPdf = Buffer.from(
+      '%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>endobj\n4 0 obj<< /Length 44 >>stream\nBT /F1 12 Tf 10 100 Td (Hello OfficeGit PDF) Tj ET\nendstream\nendobj\n5 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000241 00000 n \n0000000335 00000 n \ntrailer<< /Size 6 /Root 1 0 R >>\nstartxref\n405\n%%EOF'
+    );
+
+    const uploadRes = await request(app)
+      .post('/api/documents/upload')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', minPdf, 'sample-spec.pdf');
+
+    expect(uploadRes.status).toBe(201);
+    expect(uploadRes.body.document.fileType).toBe('pdf');
+    expect(uploadRes.body.version.content).toContain('Hello OfficeGit PDF');
+  });
 });

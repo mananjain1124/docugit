@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import Navbar from '../components/Navbar';
-import DiffViewer from '../components/DiffViewer';
-import api from '../services/api';
-import toast from 'react-hot-toast';
 import { ArrowLeft, GitCompare, User, Clock } from 'lucide-react';
+import AppLayout from '../layouts/AppLayout';
+import DiffViewer from '../components/DiffViewer';
+import LoadingState from '../components/LoadingState';
+import { versionService } from '../services';
+import { formatShortTime } from '../utils/format';
+import toast from 'react-hot-toast';
 
 export default function DiffPage() {
   const [searchParams] = useSearchParams();
@@ -20,7 +22,7 @@ export default function DiffPage() {
 
   useEffect(() => {
     if (!version1 || !version2) {
-      toast.error('Two versions required for comparison');
+      toast.error('Two version IDs are required for comparison');
       navigate(-1);
       return;
     }
@@ -28,10 +30,10 @@ export default function DiffPage() {
     const fetchDiff = async () => {
       setLoading(true);
       try {
-        const res = await api.get(`/versions/diff?version1=${version1}&version2=${version2}`);
-        setDiffData(res.data.diff);
-        setV1Info(res.data.version1);
-        setV2Info(res.data.version2);
+        const res = await versionService.getDiff(version1, version2);
+        setDiffData(res.diff);
+        setV1Info(res.version1);
+        setV2Info(res.version2);
       } catch (err) {
         toast.error(err.response?.data?.error || 'Failed to load diff');
       } finally {
@@ -42,88 +44,75 @@ export default function DiffPage() {
     fetchDiff();
   }, [version1, version2, navigate]);
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return 'N/A';
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-    });
-  };
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Navbar />
-
-      <div className="max-w-7xl mx-auto px-4 py-8 page-enter">
-        {/* Header */}
-        <div className="flex items-center gap-3 mb-6">
+    <AppLayout>
+      <div className="space-y-5">
+        <div className="flex items-center gap-3">
           <button
-            onClick={() => docId ? navigate(`/document/${docId}`) : navigate(-1)}
-            className="p-1.5 bg-white border border-gray-200 hover:bg-gray-50 rounded-lg transition-all shadow-sm active:scale-[0.98]"
-            title="Go back"
+            type="button"
+            onClick={() => (docId ? navigate(`/document/${docId}`) : navigate(-1))}
+            className="p-2 bg-white border border-[#E3E3EA] hover:bg-[#F0F0F5] rounded-xl text-[#36364A]"
+            title="Back to Document"
           >
-            <ArrowLeft className="h-5 w-5 text-gray-500" />
+            <ArrowLeft className="h-4 w-4" />
           </button>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
-              <GitCompare className="h-4.5 w-4.5 text-purple-600" />
-            </div>
-            <h1 className="text-xl font-bold text-gray-900">Version Comparison</h1>
+          <div>
+            <h1 className="text-xl font-bold text-[#36364A] flex items-center gap-2">
+              <GitCompare className="h-5 w-5 text-[#403F5E]" />
+              Version Diff Comparison
+            </h1>
+            <p className="text-xs text-[#9292A5]">
+              Comparing line additions, deletions, and unchanged lines between selected snapshots.
+            </p>
           </div>
         </div>
 
         {loading ? (
-          <div className="flex justify-center py-20">
-            <div className="flex flex-col items-center gap-3">
-              <div className="animate-spin h-8 w-8 border-2 border-brand-200 border-t-brand-600 rounded-full" />
-              <span className="text-sm text-gray-400">Loading comparison...</span>
-            </div>
-          </div>
+          <LoadingState message="Calculating diff..." />
         ) : (
           <>
-            {/* Version Info Cards */}
             {v1Info && v2Info && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-                {/* Old Version Card */}
-                <div className="p-4 bg-white border border-red-200/60 rounded-2xl shadow-card relative overflow-hidden group">
-                  <div className="absolute top-0 left-0 w-1 h-full bg-red-400"></div>
-                  <div className="flex justify-between items-start mb-2pl-1">
-                    <div className="flex items-center gap-2 text-red-600 font-bold text-sm">
-                      <span>v{v1Info.versionNumber}</span>
-                      <span className="text-xs font-semibold px-2 py-0.5 bg-red-50 text-red-600 rounded-md uppercase tracking-wider">Old</span>
-                    </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 bg-white border border-[#E3E3EA] border-l-4 border-l-red-500 rounded-2xl shadow-card">
+                  <div className="flex items-center gap-2 text-red-700 font-bold text-sm">
+                    <span>v{v1Info.versionNumber}</span>
+                    <span className="text-[10px] px-2 py-0.5 bg-red-50 rounded-md uppercase">Base / Old</span>
                   </div>
-                  <p className="text-sm text-gray-600 truncate mb-3 font-medium">{v1Info.message}</p>
-                  <div className="flex items-center gap-4 text-xs text-gray-400">
-                    <span className="flex items-center gap-1"><User className="h-3.5 w-3.5 text-gray-400" />{v1Info.author?.username}</span>
-                    <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-gray-400" />{formatDate(v1Info.createdAt)}</span>
+                  <p className="text-xs text-[#36364A] font-medium truncate mt-1">{v1Info.message}</p>
+                  <div className="flex items-center gap-4 text-[11px] text-[#9292A5] mt-2">
+                    <span className="flex items-center gap-1">
+                      <User className="h-3 w-3" /> {v1Info.author?.username || 'Unknown'}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Clock className="h-3 w-3" /> {formatShortTime(v1Info.createdAt)}
+                    </span>
                   </div>
                 </div>
 
-                {/* New Version Card */}
-                <div className="p-4 bg-white border border-emerald-200/60 rounded-2xl shadow-card relative overflow-hidden group">
-                  <div className="absolute top-0 left-0 w-1 h-full bg-emerald-400"></div>
-                  <div className="flex justify-between items-start mb-2pl-1">
-                    <div className="flex items-center gap-2 text-emerald-600 font-bold text-sm">
-                      <span>v{v2Info.versionNumber}</span>
-                      <span className="text-xs font-semibold px-2 py-0.5 bg-emerald-50 text-emerald-600 rounded-md uppercase tracking-wider">New</span>
-                    </div>
+                <div className="p-4 bg-white border border-[#E3E3EA] border-l-4 border-l-emerald-500 rounded-2xl shadow-card">
+                  <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
+                    <span>v{v2Info.versionNumber}</span>
+                    <span className="text-[10px] px-2 py-0.5 bg-emerald-50 rounded-md uppercase">Target / New</span>
                   </div>
-                  <p className="text-sm text-gray-600 truncate mb-3 font-medium">{v2Info.message}</p>
-                  <div className="flex items-center gap-4 text-xs text-gray-400">
-                    <span className="flex items-center gap-1"><User className="h-3.5 w-3.5 text-gray-400" />{v2Info.author?.username}</span>
-                    <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-gray-400" />{formatDate(v2Info.createdAt)}</span>
+                  <p className="text-xs text-[#36364A] font-medium truncate mt-1">{v2Info.message}</p>
+                  <div className="flex items-center gap-4 text-[11px] text-[#9292A5] mt-2">
+                    <span className="flex items-center gap-1">
+                      <User className="h-3 w-3" /> {v2Info.author?.username || 'Unknown'}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Clock className="h-3 w-3" /> {formatShortTime(v2Info.createdAt)}
+                    </span>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Diff View Container */}
-            <div className="animate-slide-up">
+            <div className="bg-white border border-[#E3E3EA] rounded-2xl p-4 shadow-card">
               <DiffViewer diffData={diffData} />
             </div>
           </>
         )}
       </div>
-    </div>
+    </AppLayout>
   );
 }

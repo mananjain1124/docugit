@@ -13,17 +13,12 @@ import {
   Send,
   Wrench,
 } from 'lucide-react';
-import api from '../services/api';
-import toast from 'react-hot-toast';
+import { mergeRequestService } from '../services';
+import { MrStatusBadge } from './StatusBadge';
 import DiffViewer from './DiffViewer';
-
-const STATUS_BADGES = {
-  open: 'bg-blue-50 text-blue-700 border-blue-200',
-  approved: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  changes_requested: 'bg-amber-50 text-amber-700 border-amber-200',
-  merged: 'bg-purple-50 text-purple-700 border-purple-200',
-  closed: 'bg-gray-100 text-gray-600 border-gray-200',
-};
+import ConfirmModal from './ConfirmModal';
+import { formatShortTime } from '../utils/format';
+import toast from 'react-hot-toast';
 
 export default function MergeRequestPanel({
   documentId,
@@ -32,14 +27,16 @@ export default function MergeRequestPanel({
   isEditor,
   isApprover,
   onMerged,
+  initialMrId = null,
 }) {
   const [mrs, setMrs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedMrId, setSelectedMrId] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [selectedMrId, setSelectedMrId] = useState(initialMrId);
   const [detail, setDetail] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  // Create MR form
+  // Create MR Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState({
     title: '',
@@ -58,18 +55,19 @@ export default function MergeRequestPanel({
   const [mergeCommitMsg, setMergeCommitMsg] = useState('');
   const [merging, setMerging] = useState(false);
   const [conflictChoices, setConflictChoices] = useState({});
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
 
   const fetchMrs = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get(`/documents/${documentId}/merge-requests`);
-      setMrs(res.data || []);
-    } catch (err) {
+      const data = await mergeRequestService.list(documentId, statusFilter);
+      setMrs(Array.isArray(data) ? data : []);
+    } catch {
       toast.error('Failed to load merge requests');
     } finally {
       setLoading(false);
     }
-  }, [documentId]);
+  }, [documentId, statusFilter]);
 
   useEffect(() => {
     fetchMrs();
@@ -80,11 +78,11 @@ export default function MergeRequestPanel({
       setSelectedMrId(mrId);
       setLoadingDetail(true);
       try {
-        const res = await api.get(`/documents/${documentId}/merge-requests/${mrId}`);
-        setDetail(res.data);
-        setResolutionText(res.data.mergePreview?.mergedContent || '');
+        const data = await mergeRequestService.getDetail(documentId, mrId);
+        setDetail(data);
+        setResolutionText(data.mergePreview?.mergedContent || '');
         setMergeCommitMsg(
-          `Merge branch '${res.data.mergeRequest.sourceBranch}' into '${res.data.mergeRequest.targetBranch}' (MR #${res.data.mergeRequest.mrNumber})`
+          `Merge branch '${data.mergeRequest.sourceBranch}' into '${data.mergeRequest.targetBranch}' (MR #${data.mergeRequest.mrNumber})`
         );
         setConflictChoices({});
       } catch (err) {
@@ -96,7 +94,12 @@ export default function MergeRequestPanel({
     [documentId]
   );
 
-  // Rebuild resolved text from chunk choices
+  useEffect(() => {
+    if (initialMrId) {
+      loadDetail(initialMrId);
+    }
+  }, [initialMrId, loadDetail]);
+
   const applyQuickChoices = (nextChoices) => {
     setConflictChoices(nextChoices);
     if (!detail?.mergePreview?.chunks) return;
@@ -138,16 +141,16 @@ export default function MergeRequestPanel({
   const handleCreateMr = async (e) => {
     e.preventDefault();
     if (!createForm.sourceBranch || !createForm.targetBranch || !createForm.title.trim()) {
-      toast.error('Please select branches and enter a title');
+      toast.error('Source branch, target branch, and title are required');
       return;
     }
     setCreating(true);
     try {
-      const res = await api.post(`/documents/${documentId}/merge-requests`, createForm);
-      toast.success(`Merge Request #${res.data.mergeRequest.mrNumber} created!`);
+      const res = await mergeRequestService.create(documentId, createForm);
+      toast.success(`Merge Request #${res.mergeRequest.mrNumber} created`);
       setShowCreateModal(false);
       await fetchMrs();
-      loadDetail(res.data.mergeRequest._id);
+      loadDetail(res.mergeRequest._id);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to create merge request');
     } finally {
@@ -158,21 +161,21 @@ export default function MergeRequestPanel({
   const handleReview = async (decision) => {
     if (!selectedMrId) return;
     if (decision === 'commented' && !reviewComment.trim()) {
-      toast.error('Enter a comment before posting');
+      toast.error('Please enter a review comment');
       return;
     }
     setSubmittingReview(true);
     try {
-      await api.post(`/documents/${documentId}/merge-requests/${selectedMrId}/review`, {
+      await mergeRequestService.review(documentId, selectedMrId, {
         decision,
         comment: reviewComment,
       });
-      toast.success(`Review submitted: ${decision.replace('_', ' ')}`);
+      toast.success(`Submitted review: ${decision.replace('_', ' ')}`);
       setReviewComment('');
       await fetchMrs();
       await loadDetail(selectedMrId);
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to submit review');
+      toast.error(err.response?.data?.error || 'Review failed');
     } finally {
       setSubmittingReview(false);
     }
@@ -183,7 +186,7 @@ export default function MergeRequestPanel({
   const handleMerge = async (manual = false) => {
     if (!selectedMrId) return;
     if (manual && hasMarkers) {
-      toast.error('Please resolve all <<<<<<< / ======= / >>>>>>> conflict markers first');
+      toast.error('Resolve all conflict markers (<<<<<<<, =======, >>>>>>>) before merging');
       return;
     }
     setMerging(true);
@@ -191,8 +194,8 @@ export default function MergeRequestPanel({
       const payload = manual
         ? { resolvedContent: resolutionText, commitMessage: mergeCommitMsg }
         : { commitMessage: mergeCommitMsg };
-      const res = await api.post(`/documents/${documentId}/merge-requests/${selectedMrId}/merge`, payload);
-      toast.success(`Merged as v${res.data.mergedVersion.versionNumber}!`);
+      const res = await mergeRequestService.merge(documentId, selectedMrId, payload);
+      toast.success(`Merged into ${detail.mergeRequest.targetBranch} as v${res.mergedVersion.versionNumber}`);
       await fetchMrs();
       await loadDetail(selectedMrId);
       if (onMerged) onMerged();
@@ -206,118 +209,121 @@ export default function MergeRequestPanel({
 
   const handleCloseMr = async () => {
     try {
-      await api.post(`/documents/${documentId}/merge-requests/${selectedMrId}/close`);
+      await mergeRequestService.close(documentId, selectedMrId);
       toast.success('Merge request closed');
+      setConfirmCloseOpen(false);
       await fetchMrs();
       await loadDetail(selectedMrId);
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to close MR');
+      toast.error(err.response?.data?.error || 'Failed to close merge request');
     }
   };
 
-  // Detail View
   if (selectedMrId && detail) {
     const { mergeRequest: mr, mergePreview, diff, comments } = detail;
     const isClosedOrMerged = mr.status === 'merged' || mr.status === 'closed';
 
     return (
       <div className="space-y-4">
-        <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-card">
+        {/* MR Detail Header */}
+        <div className="bg-white border border-[#E3E3EA] rounded-2xl p-5 shadow-card">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
               <button
+                type="button"
                 onClick={() => {
                   setSelectedMrId(null);
                   setDetail(null);
                 }}
-                className="text-xs text-brand-600 hover:text-brand-800 font-medium flex items-center gap-1 mb-2"
+                className="text-xs font-semibold text-[#403F5E] hover:underline flex items-center gap-1 mb-2"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
-                Back to all Merge Requests
+                Back to Merge Requests
               </button>
               <div className="flex items-center gap-2.5 flex-wrap">
-                <h3 className="text-lg font-bold text-gray-900">
+                <h3 className="text-lg font-bold text-[#36364A]">
                   #{mr.mrNumber} {mr.title}
                 </h3>
-                <span className={`px-2.5 py-0.5 text-xs font-semibold rounded-full border capitalize ${STATUS_BADGES[mr.status]}`}>
-                  {mr.status.replace('_', ' ')}
-                </span>
+                <MrStatusBadge status={mr.status} />
               </div>
-              <div className="flex items-center gap-2 text-xs text-gray-500 mt-1.5 flex-wrap">
-                <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-md font-semibold">
+              <div className="flex items-center gap-2 text-xs text-[#9292A5] mt-2 flex-wrap">
+                <span className="px-2 py-0.5 bg-[#E9E5FF] text-[#36364A] rounded-md font-mono font-semibold">
                   {mr.sourceBranch}
                 </span>
-                <ArrowRight className="h-3.5 w-3.5 text-gray-400" />
-                <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md font-semibold">
+                <ArrowRight className="h-3.5 w-3.5" />
+                <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md font-mono font-semibold">
                   {mr.targetBranch}
                 </span>
                 <span>• opened by {mr.createdBy?.username}</span>
                 {mr.mergedVersionId && (
-                  <span className="text-purple-700 font-medium">
+                  <span className="text-[#403F5E] font-semibold">
                     • Merged into v{mr.mergedVersionId.versionNumber}
                   </span>
                 )}
               </div>
-              {mr.description && <p className="text-sm text-gray-600 mt-3">{mr.description}</p>}
+              {mr.description && (
+                <p className="text-sm text-[#36364A] mt-3 leading-relaxed">{mr.description}</p>
+              )}
             </div>
 
             {!isClosedOrMerged && isEditor && (
               <div className="flex items-center gap-2">
                 {!mergePreview?.hasConflicts && (
                   <button
+                    type="button"
                     onClick={() => handleMerge(false)}
                     disabled={merging}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold rounded-xl shadow-sm"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-[#403F5E] hover:bg-[#36354F] disabled:opacity-50 text-white text-xs font-semibold rounded-xl"
                   >
                     <GitMerge className="h-4 w-4" />
-                    {merging ? 'Merging...' : 'Auto-Merge 3-Way'}
+                    {merging ? 'Merging...' : 'Merge Branches'}
                   </button>
                 )}
                 <button
-                  onClick={handleCloseMr}
-                  className="px-3 py-2 bg-white border border-gray-300 hover:bg-red-50 hover:text-red-600 text-gray-600 text-sm font-medium rounded-xl"
+                  type="button"
+                  onClick={() => setConfirmCloseOpen(true)}
+                  className="px-3.5 py-2 bg-white border border-[#E3E3EA] hover:bg-red-50 hover:text-red-600 text-[#36364A] text-xs font-semibold rounded-xl"
                 >
-                  Close MR
+                  Close Request
                 </button>
               </div>
             )}
           </div>
         </div>
 
-        {/* Conflict Detection & Interactive Resolution UI */}
+        {/* Conflict Detection & Interactive Resolution Editor */}
         {!isClosedOrMerged && mergePreview?.hasConflicts && (
-          <div className="bg-amber-50/70 border border-amber-300 rounded-2xl p-5 shadow-card space-y-4">
-            <div className="flex items-start justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-2.5">
-                <AlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0" />
-                <div>
-                  <h4 className="text-sm font-bold text-amber-900">
-                    {mergePreview.conflicts.length} Merge Conflict{mergePreview.conflicts.length > 1 ? 's' : ''} Detected
-                  </h4>
-                  <p className="text-xs text-amber-800">
-                    Both branches modified overlapping lines. Choose a resolution per conflict or edit the combined output directly below.
-                  </p>
-                </div>
+          <div className="bg-white border border-amber-300 rounded-2xl p-5 shadow-card space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-[#36364A]">
+                  {mergePreview.conflicts.length} Merge Conflict{mergePreview.conflicts.length > 1 ? 's' : ''} Detected
+                </h4>
+                <p className="text-xs text-[#9292A5] mt-0.5">
+                  Choose a resolution strategy per conflict or manually edit the combined result below before merging.
+                </p>
               </div>
             </div>
 
-            {/* Conflict Cards */}
             <div className="space-y-3">
               {mergePreview.conflicts.map((c) => (
-                <div key={c.id} className="bg-white border border-amber-200 rounded-xl overflow-hidden">
-                  <div className="px-3.5 py-2 bg-amber-100/60 border-b border-amber-200 flex items-center justify-between flex-wrap gap-2">
-                    <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                      <Wrench className="h-3.5 w-3.5" />
+                <div key={c.id} className="border border-[#E3E3EA] rounded-xl overflow-hidden">
+                  <div className="px-3.5 py-2.5 bg-[#F0F0F5] border-b border-[#E3E3EA] flex items-center justify-between flex-wrap gap-2">
+                    <span className="text-xs font-bold text-[#36364A] flex items-center gap-1.5">
+                      <Wrench className="h-3.5 w-3.5 text-[#403F5E]" />
                       Conflict #{c.index}
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
                         onClick={() => applyQuickChoices({ ...conflictChoices, [c.id]: 'source' })}
-                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-all ${
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors ${
                           conflictChoices[c.id] === 'source'
-                            ? 'bg-purple-600 text-white border-purple-600'
-                            : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'
+                            ? 'bg-[#403F5E] text-white border-[#403F5E]'
+                            : 'bg-white text-[#36364A] border-[#E3E3EA] hover:bg-[#E9E5FF]'
                         }`}
                       >
                         Accept Incoming ({mr.sourceBranch})
@@ -325,10 +331,10 @@ export default function MergeRequestPanel({
                       <button
                         type="button"
                         onClick={() => applyQuickChoices({ ...conflictChoices, [c.id]: 'target' })}
-                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-all ${
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors ${
                           conflictChoices[c.id] === 'target'
-                            ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                            ? 'bg-[#403F5E] text-white border-[#403F5E]'
+                            : 'bg-white text-[#36364A] border-[#E3E3EA] hover:bg-[#E9E5FF]'
                         }`}
                       >
                         Accept Current ({mr.targetBranch})
@@ -336,47 +342,50 @@ export default function MergeRequestPanel({
                       <button
                         type="button"
                         onClick={() => applyQuickChoices({ ...conflictChoices, [c.id]: 'both' })}
-                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-all ${
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors ${
                           conflictChoices[c.id] === 'both'
-                            ? 'bg-brand-600 text-white border-brand-600'
-                            : 'bg-white text-brand-700 border-brand-200 hover:bg-brand-50'
+                            ? 'bg-[#403F5E] text-white border-[#403F5E]'
+                            : 'bg-white text-[#36364A] border-[#E3E3EA] hover:bg-[#E9E5FF]'
                         }`}
                       >
                         Accept Both
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-gray-200 text-xs font-mono">
-                    <div className="p-3 bg-purple-50/40">
-                      <p className="text-[11px] font-sans font-semibold text-purple-700 mb-1">
+                  <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#E3E3EA] text-xs font-mono">
+                    <div className="p-3 bg-[#E9E5FF]/25">
+                      <p className="text-[11px] font-sans font-semibold text-[#403F5E] mb-1">
                         Incoming ({mr.sourceBranch})
                       </p>
-                      <pre className="whitespace-pre-wrap text-gray-800">{c.sourceLines.join('\n') || '(deleted)'}</pre>
+                      <pre className="whitespace-pre-wrap text-[#36364A]">
+                        {c.sourceLines.join('\n') || '(deleted)'}
+                      </pre>
                     </div>
                     <div className="p-3 bg-emerald-50/40">
                       <p className="text-[11px] font-sans font-semibold text-emerald-700 mb-1">
                         Current ({mr.targetBranch})
                       </p>
-                      <pre className="whitespace-pre-wrap text-gray-800">{c.targetLines.join('\n') || '(deleted)'}</pre>
+                      <pre className="whitespace-pre-wrap text-[#36364A]">
+                        {c.targetLines.join('\n') || '(deleted)'}
+                      </pre>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
 
-            {/* Editable Final Merged Output */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-bold text-gray-800">
-                  Final Resolved Document Editor
+                <label className="text-xs font-bold text-[#36364A]">
+                  Manual Conflict Resolution Output
                 </label>
                 {hasMarkers ? (
                   <span className="text-[11px] font-semibold text-red-600">
-                    Unresolved conflict markers still present
+                    Remove all conflict markers before merging
                   </span>
                 ) : (
                   <span className="text-[11px] font-semibold text-emerald-700">
-                    All conflict markers resolved — ready to merge
+                    Conflict markers cleared — ready to merge
                   </span>
                 )}
               </div>
@@ -384,7 +393,7 @@ export default function MergeRequestPanel({
                 value={resolutionText}
                 onChange={(e) => setResolutionText(e.target.value)}
                 rows={10}
-                className="w-full p-4 bg-white border border-gray-300 rounded-xl font-mono text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-200"
+                className="w-full p-4 bg-[#F0F0F5]/40 border border-[#E3E3EA] rounded-xl font-mono text-xs text-[#36364A] focus:outline-none focus:bg-white focus:border-[#A69AEF]"
               />
               {isEditor && (
                 <div className="flex items-center gap-3 mt-3 flex-wrap">
@@ -393,16 +402,16 @@ export default function MergeRequestPanel({
                     value={mergeCommitMsg}
                     onChange={(e) => setMergeCommitMsg(e.target.value)}
                     placeholder="Merge commit message..."
-                    className="flex-1 min-w-[220px] px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs"
+                    className="flex-1 min-w-[220px] px-3.5 py-2 bg-white border border-[#E3E3EA] rounded-xl text-xs text-[#36364A]"
                   />
                   <button
                     type="button"
                     disabled={merging || hasMarkers}
                     onClick={() => handleMerge(true)}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-semibold rounded-xl shadow-sm"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-[#403F5E] hover:bg-[#36354F] disabled:opacity-40 text-white text-xs font-semibold rounded-xl"
                   >
                     <GitMerge className="h-4 w-4" />
-                    {merging ? 'Completing Merge...' : 'Resolve Conflicts & Complete Merge'}
+                    {merging ? 'Merging...' : 'Resolve Conflict & Merge'}
                   </button>
                 </div>
               )}
@@ -410,40 +419,48 @@ export default function MergeRequestPanel({
           </div>
         )}
 
-        {/* Line Comparison Diff */}
-        <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-card">
-          <h4 className="text-sm font-semibold text-gray-900 mb-3">
-            Changes Comparison ({mr.targetBranch} → {mr.sourceBranch})
+        {/* Diff Preview */}
+        <div className="bg-white border border-[#E3E3EA] rounded-2xl p-5 shadow-card">
+          <h4 className="text-sm font-bold text-[#36364A] mb-3">
+            Diff Preview ({mr.targetBranch} → {mr.sourceBranch})
           </h4>
           {loadingDetail ? (
-            <div className="py-8 text-center text-sm text-gray-400">Computing 3-way merge & diff...</div>
+            <div className="py-8 text-center text-xs text-[#9292A5]">Loading 3-way preview...</div>
           ) : (
             <DiffViewer diffData={diff} />
           )}
         </div>
 
-        {/* Review Decisions & Discussion */}
-        <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-card space-y-4">
-          <h4 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-brand-600" />
-            Review Decisions & Discussion ({(mr.decisions?.length || 0) + (comments?.length || 0)})
+        {/* Review Decisions & Comments */}
+        <div className="bg-white border border-[#E3E3EA] rounded-2xl p-5 shadow-card space-y-4">
+          <h4 className="text-sm font-bold text-[#36364A] flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-[#403F5E]" />
+            Review Decisions &amp; Discussion ({(mr.decisions?.length || 0) + (comments?.length || 0)})
           </h4>
 
           {mr.decisions?.length > 0 && (
             <div className="space-y-2">
               {mr.decisions.map((d, idx) => (
-                <div key={idx} className="flex items-start gap-2.5 text-xs p-2.5 bg-gray-50 rounded-xl border border-gray-100">
+                <div
+                  key={idx}
+                  className="flex items-start gap-2.5 text-xs p-3 bg-[#F0F0F5]/60 rounded-xl border border-[#E3E3EA]"
+                >
                   {d.decision === 'approved' || d.decision === 'merged' ? (
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 flex-shrink-0" />
                   ) : d.decision === 'changes_requested' || d.decision === 'closed' ? (
                     <XCircle className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
                   ) : (
-                    <MessageSquare className="h-4 w-4 text-blue-600 mt-0.5 flex-shrink-0" />
+                    <MessageSquare className="h-4 w-4 text-[#403F5E] mt-0.5 flex-shrink-0" />
                   )}
-                  <div>
-                    <span className="font-semibold text-gray-900">{d.user?.username || 'User'}</span>{' '}
-                    <span className="text-gray-600 capitalize">{d.decision.replace('_', ' ')}</span>
-                    {d.comment && <p className="text-gray-700 mt-1">{d.comment}</p>}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>
+                        <span className="font-semibold text-[#36364A]">{d.user?.username || 'User'}</span>{' '}
+                        <span className="text-[#9292A5] capitalize">{d.decision.replace('_', ' ')}</span>
+                      </span>
+                      <span className="text-[10px] text-[#9292A5]">{formatShortTime(d.createdAt)}</span>
+                    </div>
+                    {d.comment && <p className="text-[#36364A] mt-1">{d.comment}</p>}
                   </div>
                 </div>
               ))}
@@ -451,23 +468,23 @@ export default function MergeRequestPanel({
           )}
 
           {!isClosedOrMerged && (
-            <div className="space-y-2.5 pt-2 border-t border-gray-100">
+            <div className="space-y-3 pt-2 border-t border-[#E3E3EA]">
               <textarea
                 rows={3}
                 value={reviewComment}
                 onChange={(e) => setReviewComment(e.target.value)}
-                placeholder="Write a review comment or decision feedback..."
-                className="w-full p-3 bg-white border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-100"
+                placeholder="Write review feedback or decision notes..."
+                className="w-full p-3 bg-white border border-[#E3E3EA] rounded-xl text-sm text-[#36364A] focus:outline-none focus:border-[#A69AEF]"
               />
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   disabled={submittingReview}
                   onClick={() => handleReview('commented')}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-semibold rounded-xl"
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-[#F0F0F5] hover:bg-[#E9E5FF] text-[#36364A] text-xs font-semibold rounded-xl"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  Comment
+                  Post Comment
                 </button>
                 {isApprover && (
                   <>
@@ -475,10 +492,10 @@ export default function MergeRequestPanel({
                       type="button"
                       disabled={submittingReview}
                       onClick={() => handleReview('approved')}
-                      className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl"
+                      className="flex items-center gap-1.5 px-3.5 py-2 bg-[#403F5E] hover:bg-[#36354F] text-white text-xs font-semibold rounded-xl"
                     >
                       <ShieldCheck className="h-3.5 w-3.5" />
-                      Approve MR
+                      Approve Review
                     </button>
                     <button
                       type="button"
@@ -494,99 +511,143 @@ export default function MergeRequestPanel({
             </div>
           )}
         </div>
+
+        <ConfirmModal
+          isOpen={confirmCloseOpen}
+          title={`Close Merge Request #${mr.mrNumber}?`}
+          message="Closing this Merge Request will mark it closed without merging branch commits."
+          confirmText="Close Request"
+          danger
+          onConfirm={handleCloseMr}
+          onCancel={() => setConfirmCloseOpen(false)}
+        />
       </div>
     );
   }
 
-  // List View
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-card flex items-center justify-between flex-wrap gap-3">
+      <div className="bg-white border border-[#E3E3EA] rounded-2xl p-4 shadow-card flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-            <GitPullRequest className="h-4 w-4 text-brand-600" />
+          <h3 className="text-sm font-bold text-[#36364A] flex items-center gap-2">
+            <GitPullRequest className="h-4 w-4 text-[#403F5E]" />
             Merge Requests
           </h3>
-          <p className="text-xs text-gray-500">
-            Propose branch merges, inspect 3-way diffs, resolve overlapping conflicts, and track reviewer sign-off.
+          <p className="text-xs text-[#9292A5] mt-0.5">
+            Propose merges across branches, preview 3-way diffs, and resolve overlapping edits.
           </p>
         </div>
-        {isEditor && (
-          <button
-            onClick={handleOpenCreateModal}
-            disabled={branches.length < 2}
-            title={branches.length < 2 ? 'Create a feature branch first to open a Merge Request' : ''}
-            className="flex items-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-40 text-white text-xs font-semibold rounded-xl shadow-sm"
+
+        <div className="flex items-center gap-2">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 bg-white border border-[#E3E3EA] rounded-xl text-xs font-medium text-[#36364A]"
           >
-            <Plus className="h-4 w-4" />
-            New Merge Request
-          </button>
-        )}
+            <option value="all">All Statuses</option>
+            <option value="open">Open</option>
+            <option value="approved">Approved</option>
+            <option value="changes_requested">Changes Requested</option>
+            <option value="merged">Merged</option>
+            <option value="closed">Closed</option>
+          </select>
+
+          {isEditor && (
+            <button
+              type="button"
+              onClick={handleOpenCreateModal}
+              disabled={branches.length < 2}
+              title={branches.length < 2 ? 'Create a feature branch first to open a Merge Request' : ''}
+              className="flex items-center gap-1.5 px-4 py-2 bg-[#403F5E] hover:bg-[#36354F] disabled:opacity-40 text-white text-xs font-semibold rounded-xl"
+            >
+              <Plus className="h-4 w-4" />
+              New Merge Request
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (
-        <div className="bg-white border border-gray-200 rounded-2xl p-10 text-center text-sm text-gray-400">
+        <div className="bg-white border border-[#E3E3EA] rounded-2xl p-10 text-center text-sm text-[#9292A5]">
           Loading merge requests...
         </div>
       ) : mrs.length === 0 ? (
-        <div className="bg-white border border-gray-200 rounded-2xl p-10 text-center shadow-card">
-          <GitPullRequest className="h-10 w-10 text-gray-300 mx-auto mb-2" />
-          <p className="text-sm font-semibold text-gray-700">No merge requests yet</p>
-          <p className="text-xs text-gray-400 mt-1">
-            Create a feature branch, commit edits, and open a Merge Request to merge back into main.
+        <div className="bg-white border border-[#E3E3EA] rounded-2xl p-10 text-center shadow-card">
+          <GitPullRequest className="h-9 w-9 text-[#9292A5] mx-auto mb-2" />
+          <p className="text-sm font-semibold text-[#36364A]">No merge requests found</p>
+          <p className="text-xs text-[#9292A5] mt-1">
+            Create a feature branch, commit edits, and submit a Merge Request into another branch.
           </p>
         </div>
       ) : (
-        <div className="space-y-2.5">
-          {mrs.map((mr) => (
-            <div
-              key={mr._id}
-              onClick={() => loadDetail(mr._id)}
-              className="bg-white border border-gray-200 hover:border-brand-300 rounded-2xl p-4 cursor-pointer transition-all shadow-card flex items-center justify-between gap-4 flex-wrap"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-bold text-gray-400">#{mr.mrNumber}</span>
-                  <h4 className="text-sm font-semibold text-gray-900 truncate">{mr.title}</h4>
-                  <span className={`px-2 py-0.5 text-[11px] font-semibold rounded-full border capitalize ${STATUS_BADGES[mr.status]}`}>
-                    {mr.status.replace('_', ' ')}
-                  </span>
-                  {mr.hasConflicts && mr.status !== 'merged' && (
-                    <span className="px-2 py-0.5 text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 rounded-full flex items-center gap-1">
-                      <AlertTriangle className="h-3 w-3" />
-                      {mr.conflictCount} conflict{mr.conflictCount > 1 ? 's' : ''}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 text-xs text-gray-500 mt-1.5">
-                  <span className="font-mono text-purple-700 font-medium">{mr.sourceBranch}</span>
-                  <span>→</span>
-                  <span className="font-mono text-emerald-700 font-medium">{mr.targetBranch}</span>
-                  <span>• by {mr.createdBy?.username}</span>
-                </div>
-              </div>
-              <span className="text-xs font-semibold text-brand-600">Inspect →</span>
-            </div>
-          ))}
+        <div className="bg-white border border-[#E3E3EA] rounded-2xl shadow-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#E3E3EA] bg-[#F0F0F5]/60 text-[11px] font-bold uppercase tracking-wider text-[#9292A5]">
+                  <th className="py-3 px-4">Request</th>
+                  <th className="py-3 px-4">Branches</th>
+                  <th className="py-3 px-4">Creator</th>
+                  <th className="py-3 px-4">Created</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E3E3EA] text-xs">
+                {mrs.map((mr) => (
+                  <tr
+                    key={mr._id}
+                    onClick={() => loadDetail(mr._id)}
+                    className="hover:bg-[#F0F0F5]/50 cursor-pointer transition-colors"
+                  >
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[#9292A5]">#{mr.mrNumber}</span>
+                        <span className="font-semibold text-[#36364A]">{mr.title}</span>
+                        {mr.hasConflicts && mr.status !== 'merged' && (
+                          <span className="px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 rounded-full">
+                            {mr.conflictCount} conflict{mr.conflictCount > 1 ? 's' : ''}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 font-mono">
+                      <span className="text-[#403F5E] font-semibold">{mr.sourceBranch}</span> →{' '}
+                      <span className="text-emerald-700 font-semibold">{mr.targetBranch}</span>
+                    </td>
+                    <td className="py-3 px-4 text-[#9292A5]">{mr.createdBy?.username}</td>
+                    <td className="py-3 px-4 text-[#9292A5]">{formatShortTime(mr.createdAt)}</td>
+                    <td className="py-3 px-4">
+                      <MrStatusBadge status={mr.status} />
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <span className="px-3 py-1 bg-[#E9E5FF] text-[#36364A] font-semibold rounded-lg">
+                        Inspect
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
-      {/* Create MR Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px]">
-          <div className="bg-white border border-gray-200 rounded-2xl p-6 max-w-md w-full mx-4 shadow-modal">
-            <h3 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
-              <GitPullRequest className="h-5 w-5 text-brand-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#36354F]/40 backdrop-blur-[1px] p-4">
+          <div className="bg-white border border-[#E3E3EA] rounded-2xl p-6 max-w-md w-full shadow-modal animate-scale-in">
+            <h3 className="text-base font-bold text-[#36364A] mb-4 flex items-center gap-2">
+              <GitPullRequest className="h-4.5 w-4.5 text-[#403F5E]" />
               Create Merge Request
             </h3>
             <form onSubmit={handleCreateMr} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Source Branch</label>
+                  <label className="block text-xs font-semibold text-[#36364A] mb-1">Source Branch</label>
                   <select
                     value={createForm.sourceBranch}
                     onChange={(e) => setCreateForm({ ...createForm, sourceBranch: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm"
+                    className="w-full px-3 py-2 border border-[#E3E3EA] rounded-xl text-sm text-[#36364A]"
                   >
                     <option value="">Select branch</option>
                     {branches.map((b) => (
@@ -597,11 +658,11 @@ export default function MergeRequestPanel({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Target Branch</label>
+                  <label className="block text-xs font-semibold text-[#36364A] mb-1">Target Branch</label>
                   <select
                     value={createForm.targetBranch}
                     onChange={(e) => setCreateForm({ ...createForm, targetBranch: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm"
+                    className="w-full px-3 py-2 border border-[#E3E3EA] rounded-xl text-sm text-[#36364A]"
                   >
                     {branches.map((b) => (
                       <option key={b._id} value={b.name}>
@@ -612,40 +673,40 @@ export default function MergeRequestPanel({
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Title</label>
+                <label className="block text-xs font-semibold text-[#36364A] mb-1">Title</label>
                 <input
                   type="text"
                   required
                   value={createForm.title}
                   onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm"
-                  placeholder="Summary of proposed changes"
+                  className="w-full px-3.5 py-2 border border-[#E3E3EA] rounded-xl text-sm text-[#36364A]"
+                  placeholder="Summary of proposed merge"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Description</label>
+                <label className="block text-xs font-semibold text-[#36364A] mb-1">Description</label>
                 <textarea
                   rows={3}
                   value={createForm.description}
                   onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm"
-                  placeholder="Explain why these changes should be merged..."
+                  className="w-full px-3.5 py-2 border border-[#E3E3EA] rounded-xl text-sm text-[#36364A]"
+                  placeholder="Optional details for reviewers..."
                 />
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 rounded-xl"
+                  className="px-4 py-2 text-xs font-semibold text-[#36364A] border border-[#E3E3EA] rounded-xl"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="px-4 py-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl"
+                  className="px-4 py-2 bg-[#403F5E] hover:bg-[#36354F] disabled:opacity-50 text-white text-xs font-semibold rounded-xl"
                 >
-                  {creating ? 'Creating...' : 'Create Merge Request'}
+                  {creating ? 'Creating...' : 'Submit Merge Request'}
                 </button>
               </div>
             </form>

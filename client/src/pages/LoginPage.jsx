@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { GitBranch, Eye, EyeOff } from 'lucide-react';
+import { GitBranch, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function LoginPage() {
@@ -28,69 +28,86 @@ export default function LoginPage() {
       }
       navigate('/');
     } catch (err) {
-      const msg = err.response?.data?.error || err.response?.data?.details?.[0]?.message || 'Something went wrong';
+      const msg =
+        err.response?.data?.error ||
+        err.response?.data?.details?.[0]?.message ||
+        'Authentication failed';
       toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      {/* Subtle background decoration */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -right-40 w-80 h-80 bg-brand-100 rounded-full opacity-40 blur-3xl"></div>
-        <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-purple-100 rounded-full opacity-30 blur-3xl"></div>
-      </div>
+  const quickFill = (demoEmail, demoPass) => {
+    setIsRegister(false);
+    setEmail(demoEmail);
+    setPassword(demoPass);
+  };
 
-      <div className="relative w-full max-w-md animate-fade-in">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center gap-3 mb-4">
-            <div className="p-3 bg-brand-600 rounded-2xl shadow-lg shadow-brand-200">
-              <GitBranch className="h-8 w-8 text-white" />
-            </div>
+  return (
+    <div className="min-h-screen bg-[#F0F0F5] flex items-center justify-center p-4">
+      <div className="w-full max-w-md space-y-6 animate-fade-in">
+        {/* Brand Header */}
+        <div className="text-center">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#403F5E] text-[#E9E5FF] mb-3 shadow-card">
+            <GitBranch className="h-6 w-6" />
           </div>
-          <h1 className="text-3xl font-bold text-gray-900">OfficeGit</h1>
-          <p className="text-gray-500 text-sm mt-1.5">Version-controlled document management</p>
+          <h1 className="text-2xl font-bold text-[#36364A] tracking-tight">
+            Office<span className="text-[#403F5E]">Git</span>
+          </h1>
+          <p className="text-sm text-[#9292A5] mt-1">
+            Git-inspired document management &amp; collaboration
+          </p>
         </div>
 
-        {/* Card */}
-        <div className="bg-white border border-gray-200 rounded-2xl p-8 shadow-modal">
-          <h2 className="text-xl font-semibold text-gray-900 mb-6">
-            {isRegister ? 'Create Account' : 'Sign In'}
-          </h2>
+        {/* Auth Card */}
+        <div className="bg-white border border-[#E3E3EA] rounded-2xl p-7 shadow-card">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-lg font-bold text-[#36364A]">
+              {isRegister ? 'Create your account' : 'Sign in to workspace'}
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#E9E5FF] text-[#403F5E]">
+              v1.0
+            </span>
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {isRegister && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Username</label>
+                <label className="block text-xs font-semibold text-[#36364A] mb-1.5">
+                  Username
+                </label>
                 <input
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   required
                   minLength={3}
-                  className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all"
+                  maxLength={30}
                   placeholder="johndoe"
+                  className="w-full px-3.5 py-2.5 bg-white border border-[#E3E3EA] rounded-xl text-sm text-[#36364A] placeholder-[#9292A5] focus:outline-none focus:border-[#A69AEF]"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Email</label>
+              <label className="block text-xs font-semibold text-[#36364A] mb-1.5">
+                Email Address
+              </label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all"
                 placeholder="you@example.com"
+                className="w-full px-3.5 py-2.5 bg-white border border-[#E3E3EA] rounded-xl text-sm text-[#36364A] placeholder-[#9292A5] focus:outline-none focus:border-[#A69AEF]"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Password</label>
+              <label className="block text-xs font-semibold text-[#36364A] mb-1.5">
+                Password
+              </label>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -98,13 +115,14 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   minLength={6}
-                  className="w-full px-4 py-2.5 pr-10 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all"
-                  placeholder="••••••••"
+                  placeholder="Minimum 6 characters"
+                  className="w-full px-3.5 py-2.5 pr-10 bg-white border border-[#E3E3EA] rounded-xl text-sm text-[#36364A] placeholder-[#9292A5] focus:outline-none focus:border-[#A69AEF]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9292A5] hover:text-[#36364A]"
+                  aria-label="Toggle password visibility"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -113,11 +131,13 @@ export default function LoginPage() {
 
             {isRegister && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Role</label>
+                <label className="block text-xs font-semibold text-[#36364A] mb-1.5">
+                  Default Workspace Role
+                </label>
                 <select
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all"
+                  className="w-full px-3.5 py-2.5 bg-white border border-[#E3E3EA] rounded-xl text-sm text-[#36364A] focus:outline-none focus:border-[#A69AEF]"
                 >
                   <option value="editor">Editor</option>
                   <option value="viewer">Viewer</option>
@@ -129,37 +149,52 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl transition-all active:scale-[0.98] text-sm mt-2 shadow-sm shadow-brand-200"
+              className="w-full py-2.5 px-4 bg-[#403F5E] hover:bg-[#36354F] disabled:opacity-50 text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 transition-colors"
             >
               {loading ? (
-                <span className="flex items-center justify-center gap-2">
-                  <div className="animate-spin h-4 w-4 border-2 border-white/30 border-t-white rounded-full" />
-                  {isRegister ? 'Creating...' : 'Signing in...'}
-                </span>
+                'Authenticating...'
               ) : (
-                isRegister ? 'Create Account' : 'Sign In'
+                <>
+                  <span>{isRegister ? 'Create Account' : 'Sign In'}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </>
               )}
             </button>
           </form>
 
-          <div className="mt-6 text-center">
+          <div className="mt-5 pt-4 border-t border-[#E3E3EA] text-center">
             <button
+              type="button"
               onClick={() => setIsRegister(!isRegister)}
-              className="text-sm text-brand-600 hover:text-brand-800 font-medium transition-colors"
+              className="text-xs font-semibold text-[#403F5E] hover:underline"
             >
-              {isRegister ? 'Already have an account? Sign in' : "Don't have an account? Create one"}
+              {isRegister ? 'Already have an account? Sign in' : "Don't have an account? Register"}
             </button>
           </div>
         </div>
 
-        {/* Test accounts hint */}
-        <div className="mt-6 p-4 bg-white border border-gray-200 rounded-xl shadow-card">
-          <p className="text-xs text-gray-400 text-center mb-2">Test accounts (run <code className="text-brand-600 bg-brand-50 px-1 py-0.5 rounded text-[11px]">npm run seed</code> first)</p>
-          <div className="grid grid-cols-2 gap-1 text-[11px] text-gray-500">
-            <span>admin@officegit.com</span><span className="text-gray-400">admin123</span>
-            <span>editor@officegit.com</span><span className="text-gray-400">editor123</span>
-            <span>viewer@officegit.com</span><span className="text-gray-400">viewer123</span>
-            <span>approver@officegit.com</span><span className="text-gray-400">approver123</span>
+        {/* Demo Accounts Box */}
+        <div className="bg-white border border-[#E3E3EA] rounded-2xl p-4 shadow-card">
+          <p className="text-[11px] font-semibold text-[#9292A5] text-center mb-2.5">
+            Seeded Demo Accounts (click to autofill)
+          </p>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            {[
+              { label: 'Admin', email: 'admin@officegit.com', pass: 'admin123' },
+              { label: 'Editor', email: 'editor@officegit.com', pass: 'editor123' },
+              { label: 'Approver', email: 'approver@officegit.com', pass: 'approver123' },
+              { label: 'Viewer', email: 'viewer@officegit.com', pass: 'viewer123' },
+            ].map((acc) => (
+              <button
+                key={acc.email}
+                type="button"
+                onClick={() => quickFill(acc.email, acc.pass)}
+                className="text-left px-3 py-2 rounded-xl border border-[#E3E3EA] hover:bg-[#E9E5FF]/50 hover:border-[#A69AEF] transition-colors"
+              >
+                <p className="font-semibold text-[#36364A]">{acc.label}</p>
+                <p className="text-[10px] text-[#9292A5] truncate">{acc.email}</p>
+              </button>
+            ))}
           </div>
         </div>
       </div>

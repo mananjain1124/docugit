@@ -1,28 +1,73 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Save,
+  RotateCcw,
+  CheckCircle,
+  GitCompare,
+  History,
+  FileText,
+  Shield,
+  Edit3,
+  Eye,
+  X,
+  ChevronRight,
+  Users,
+  GitBranch,
+  GitPullRequest,
+  MessageSquare,
+  Settings,
+  Download,
+  Trash2,
+  Plus,
+  Info,
+} from 'lucide-react';
+import AppLayout from '../layouts/AppLayout';
 import { useDocuments } from '../context/DocumentContext';
 import { useAuth } from '../context/AuthContext';
-import Navbar from '../components/Navbar';
-import VersionTimeline from '../components/VersionTimeline';
-import ConfirmModal from '../components/ConfirmModal';
-import api from '../services/api';
-import toast from 'react-hot-toast';
+import { useSocket } from '../context/SocketContext';
 import {
-  ArrowLeft, Save, RotateCcw, CheckCircle, GitCompare, History,
-  FileText, Shield, Edit3, Eye, X, ChevronRight, User as OwnerIcon, Edit2, ShieldCheck, Users, GitBranch,
-  GitPullRequest, MessageSquare, Settings
-} from 'lucide-react';
+  documentService,
+  versionService,
+  branchService,
+  accessControlService,
+} from '../services';
 import BranchDropdown from '../components/BranchDropdown';
 import NewBranchModal from '../components/NewBranchModal';
+import VersionTimeline from '../components/VersionTimeline';
+import DocumentViewer from '../components/DocumentViewer';
 import MergeRequestPanel from '../components/MergeRequestPanel';
 import WorkflowBanner from '../components/WorkflowBanner';
 import CommentsPanel from '../components/CommentsPanel';
 import AccessControlModal from '../components/AccessControlModal';
-import { useSocket } from '../context/SocketContext';
+import ConfirmModal from '../components/ConfirmModal';
+import { WorkflowStatusBadge } from '../components/StatusBadge';
+import LoadingState from '../components/LoadingState';
+import { getDocumentPermissions } from '../utils/permissions';
+import { formatDate, downloadTextFile } from '../utils/format';
+import toast from 'react-hot-toast';
+
+const ACTION_BADGES = {
+  CREATE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  EDIT: 'bg-blue-50 text-blue-700 border-blue-200',
+  ROLLBACK: 'bg-amber-50 text-amber-700 border-amber-200',
+  APPROVE: 'bg-[#E9E5FF] text-[#403F5E] border-[#D6CEFF]',
+  ACCESS_CHANGE: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+  BRANCH_CREATE: 'bg-[#E9E5FF] text-[#36364A] border-[#D6CEFF]',
+  BRANCH_DELETE: 'bg-red-50 text-red-700 border-red-200',
+  MR_CREATE: 'bg-sky-50 text-sky-700 border-sky-200',
+  MR_REVIEW: 'bg-violet-50 text-violet-700 border-violet-200',
+  MR_MERGE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  MR_CLOSE: 'bg-[#F0F0F5] text-[#9292A5] border-[#E3E3EA]',
+  WORKFLOW_TRANSITION: 'bg-[#E9E5FF] text-[#403F5E] border-[#D6CEFF]',
+  COMMENT_CREATE: 'bg-teal-50 text-teal-700 border-teal-200',
+};
 
 export default function DocumentPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const {
     currentDocument,
@@ -36,30 +81,6 @@ export default function DocumentPage() {
     fetchBranches,
   } = useDocuments();
 
-  // The version currently displayed in the content panel (can be any version from timeline)
-  const [displayedVersion, setDisplayedVersion] = useState(null);
-  // The latest version of the document (always the HEAD)
-  const [latestVersion, setLatestVersion] = useState(null);
-
-  const [editContent, setEditContent] = useState('');
-  const [commitMessage, setCommitMessage] = useState('');
-  const [isEditing, setIsEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  const [compareSelection, setCompareSelection] = useState([]);
-  const [showRollbackModal, setShowRollbackModal] = useState(false);
-  const [activeTab, setActiveTab] = useState('content');
-  const [auditLogs, setAuditLogs] = useState([]);
-  const [loadingAudit, setLoadingAudit] = useState(false);
-  const [insights, setInsights] = useState(null);
-  const [requestingAccess, setRequestingAccess] = useState(false);
-
-  // Branching states
-  const [showBranchModal, setShowBranchModal] = useState(false);
-  const [creatingBranch, setCreatingBranch] = useState(false);
-  const [branchFilter, setBranchFilter] = useState('all');
-  const [showAccessModal, setShowAccessModal] = useState(false);
-
   const {
     socket,
     presenceByDoc,
@@ -67,39 +88,61 @@ export default function DocumentPage() {
     leaveDocumentRoom,
     updateBranchPresence,
   } = useSocket();
+
   const activeCollaborators = presenceByDoc[id] || [];
 
-  // Load document and versions, set initial displayed version to the latest
+  const [displayedVersion, setDisplayedVersion] = useState(null);
+  const [latestVersion, setLatestVersion] = useState(null);
+  const [editContent, setEditContent] = useState('');
+  const [commitMessage, setCommitMessage] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const [compareSelection, setCompareSelection] = useState([]);
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'content');
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [loadingAudit, setLoadingAudit] = useState(false);
+  const [insights, setInsights] = useState(null);
+  const [requestingAccess, setRequestingAccess] = useState(false);
+
+  const [showRollbackModal, setShowRollbackModal] = useState(false);
+  const [showBranchModal, setShowBranchModal] = useState(false);
+  const [creatingBranch, setCreatingBranch] = useState(false);
+  const [branchToDelete, setBranchToDelete] = useState(null);
+  const [branchFilter, setBranchFilter] = useState('all');
+  const [showAccessModal, setShowAccessModal] = useState(false);
+
   const loadDocument = useCallback(async () => {
     try {
       const data = await fetchDocument(id);
-      const versionData = await fetchVersions(id);
-
+      await fetchVersions(id, 1, null);
       try {
-        const insightsRes = await api.get(`/documents/${id}/insights`);
-        setInsights(insightsRes.data);
-      } catch (err) {
-        console.error('Failed to load insights', err);
+        const insightsData = await documentService.getInsights(id);
+        setInsights(insightsData);
+      } catch {
+        // Non-blocking
       }
 
-      // Set the latest (current HEAD) version
       const head = data.currentVersion;
       setLatestVersion(head);
-
-      // Default display is the latest version
       if (head) {
         setDisplayedVersion(head);
         setEditContent(head.content || '');
       }
-    } catch (err) {
+    } catch {
       toast.error('Failed to load document');
-      navigate('/');
+      navigate('/documents');
     }
   }, [id, fetchDocument, fetchVersions, navigate]);
 
   useEffect(() => {
     loadDocument();
   }, [loadDocument]);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam) setActiveTab(tabParam);
+  }, [searchParams]);
 
   useEffect(() => {
     joinDocumentRoom(id, currentBranch);
@@ -112,24 +155,24 @@ export default function DocumentPage() {
 
   useEffect(() => {
     if (!socket) return;
-    const onDocRefresh = ({ documentId: dId }) => {
+    const onRefresh = ({ documentId: dId }) => {
       if (dId === id) {
         loadDocument();
       }
     };
-    socket.on('doc:version-created', onDocRefresh);
-    socket.on('doc:workflow-updated', onDocRefresh);
+    socket.on('doc:version-created', onRefresh);
+    socket.on('doc:workflow-updated', onRefresh);
     return () => {
-      socket.off('doc:version-created', onDocRefresh);
-      socket.off('doc:workflow-updated', onDocRefresh);
+      socket.off('doc:version-created', onRefresh);
+      socket.off('doc:workflow-updated', onRefresh);
     };
   }, [socket, id, loadDocument]);
 
   const handleSwitchBranch = async (branchName) => {
     try {
       setCurrentBranch(branchName);
-      const res = await api.get(`/documents/${id}/branches/${encodeURIComponent(branchName)}`);
-      const targetBranch = res.data.branch;
+      const data = await branchService.get(id, branchName);
+      const targetBranch = data.branch;
       if (targetBranch?.headVersionId) {
         setDisplayedVersion(targetBranch.headVersionId);
         setEditContent(targetBranch.headVersionId.content || '');
@@ -143,13 +186,13 @@ export default function DocumentPage() {
     }
   };
 
-  const handleCreateBranch = async (name) => {
+  const handleCreateBranch = async (name, fromVersionId) => {
     setCreatingBranch(true);
     try {
-      const newBranch = await createBranch(id, name, displayedVersion?._id);
-      toast.success(`🌿 Created branch "${newBranch.name}"!`);
+      const newBranch = await createBranch(id, name, fromVersionId || displayedVersion?._id);
+      toast.success(`Created branch "${newBranch.name}"`);
       setShowBranchModal(false);
-      if (fetchBranches) await fetchBranches(id);
+      await fetchBranches(id);
       await handleSwitchBranch(newBranch.name);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to create branch');
@@ -158,16 +201,29 @@ export default function DocumentPage() {
     }
   };
 
-  // When user clicks a version in the timeline — fetch full version content and display it
+  const handleDeleteBranch = async () => {
+    if (!branchToDelete) return;
+    try {
+      await branchService.remove(id, branchToDelete);
+      toast.success(`Deleted branch "${branchToDelete}"`);
+      setBranchToDelete(null);
+      await fetchBranches(id);
+      if (currentBranch === branchToDelete) {
+        await handleSwitchBranch(currentDocument?.defaultBranch || 'main');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete branch');
+    }
+  };
+
   const handleSelectVersion = async (versionId) => {
     try {
-      const res = await api.get(`/versions/${versionId}`);
-      const v = res.data.version;
-      setDisplayedVersion(v);
-      setEditContent(v.content || '');
-      setIsEditing(false); // switching versions exits editing mode
-    } catch (err) {
-      toast.error('Failed to fetch version');
+      const res = await versionService.getVersion(versionId);
+      setDisplayedVersion(res.version);
+      setEditContent(res.version.content || '');
+      setIsEditing(false);
+    } catch {
+      toast.error('Failed to load version');
     }
   };
 
@@ -185,529 +241,386 @@ export default function DocumentPage() {
     }
   };
 
-  // Creates a NEW version from current editor content on the active branch
   const handleSaveVersion = async () => {
     if (!editContent.trim()) {
       toast.error('Content cannot be empty');
       return;
     }
     if (!commitMessage.trim()) {
-      toast.error('A commit message is required to save a new version');
+      toast.error('Commit message is required');
       return;
     }
     setSaving(true);
     try {
-      const res = await api.post(`/documents/${id}/version`, {
+      const res = await versionService.createVersion(id, {
         content: editContent,
-        message: commitMessage,
+        message: commitMessage.trim(),
         branch: currentBranch,
       });
-      toast.success(`✅ Version v${res.data.version.versionNumber} committed on "${currentBranch}"!`);
+      toast.success(`Committed v${res.version.versionNumber} on "${currentBranch}"`);
       setCommitMessage('');
       setIsEditing(false);
       await loadDocument();
-      if (fetchBranches) await fetchBranches(id);
+      await fetchBranches(id);
     } catch (err) {
-      const msg = err.response?.data?.error || 'Failed to save version';
-      // 409 = identical content — give a helpful message
       if (err.response?.status === 409) {
-        toast.error('⚠️ No changes detected on this branch. Edit the content before committing.');
+        toast.error('No changes detected on this branch.');
       } else {
-        toast.error(msg);
+        toast.error(err.response?.data?.error || 'Failed to save version');
       }
     } finally {
       setSaving(false);
     }
   };
 
-  // Rollback creates a NEW version with the SELECTED (displayed) version's content
   const handleRollback = async () => {
     if (!displayedVersion) return;
     try {
-      const res = await api.post(`/versions/${displayedVersion._id}/rollback`, {
-        branch: currentBranch,
-      });
-      toast.success(`↩️ Rolled back! New version v${res.data.version.versionNumber} created on "${currentBranch}".`);
+      const res = await versionService.rollback(displayedVersion._id, currentBranch);
+      toast.success(`Rolled back cleanly as v${res.version.versionNumber} on "${currentBranch}"`);
       setShowRollbackModal(false);
       await loadDocument();
-      if (fetchBranches) await fetchBranches(id);
+      await fetchBranches(id);
     } catch (err) {
-      const msg = err.response?.data?.error || 'Rollback failed';
-      toast.error(msg);
+      toast.error(err.response?.data?.error || 'Rollback failed');
     }
   };
 
-  // Approve the SELECTED (displayed) version
-  const handleApprove = async () => {
+  const handleApproveVersion = async () => {
     if (!displayedVersion) return;
     try {
-      await api.post(`/versions/${displayedVersion._id}/approve`);
-      toast.success(`✅ Version v${displayedVersion.versionNumber} approved!`);
-      // Update displayed version locally to show approved badge immediately
+      await versionService.approve(displayedVersion._id);
+      toast.success(`Version v${displayedVersion.versionNumber} approved`);
       setDisplayedVersion((v) => ({ ...v, isApproved: true }));
       await loadDocument();
     } catch (err) {
-      const msg = err.response?.data?.error || 'Approval failed';
-      toast.error(msg);
+      toast.error(err.response?.data?.error || 'Approval failed');
     }
   };
 
-  const loadAuditLog = async () => {
+  const loadAuditLog = useCallback(async () => {
     setLoadingAudit(true);
     try {
-      const res = await api.get(`/documents/${id}/audit`);
-      setAuditLogs(res.data.logs || []);
-    } catch (err) {
+      const data = await documentService.getAuditLog(id);
+      setAuditLogs(data.logs || []);
+    } catch {
       toast.error('Failed to load audit log');
     } finally {
       setLoadingAudit(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (activeTab === 'audit') loadAuditLog();
+  }, [activeTab, loadAuditLog]);
 
   const handleRequestAccess = async () => {
     setRequestingAccess(true);
     try {
-      await api.post(`/documents/${id}/request-access`, { role: 'editor' });
-      toast.success('Access request sent successfully! Owner will be notified.');
+      await accessControlService.requestAccess(id, 'editor');
+      toast.success('Access request sent to document owner');
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to send request');
+      toast.error(err.response?.data?.error || 'Failed to submit access request');
     } finally {
       setRequestingAccess(false);
     }
   };
 
-  useEffect(() => {
-    if (activeTab === 'audit') loadAuditLog();
-  }, [activeTab]);
-
-  // Permission checks — liberal: owner, admin, or any listed editor/approver
-  const isOwner =
-    currentDocument?.accessControl?.owner?._id === user?.id ||
-    currentDocument?.accessControl?.owner === user?.id;
-
-  const hasExplicitRole =
-    isOwner ||
-    currentDocument?.accessControl?.editors?.some((e) => (e._id || e) === user?.id) ||
-    currentDocument?.accessControl?.viewers?.some((v) => (v._id || v) === user?.id) ||
-    currentDocument?.accessControl?.approvers?.some((a) => (a._id || a) === user?.id) ||
-    currentDocument?.createdBy?._id === user?.id;
-
-  const isPublicViewer = currentDocument?.visibility === 'public' && !hasExplicitRole && user?.role !== 'admin';
-
-  const isEditor =
-    isOwner ||
-    user?.role === 'admin' ||
-    currentDocument?.accessControl?.editors?.some((e) => (e._id || e) === user?.id);
-    
-  const isApprover =
-    isOwner ||
-    user?.role === 'admin' ||
-    currentDocument?.accessControl?.approvers?.some((a) => (a._id || a) === user?.id);
-
-  // Determine if displayed version is the latest HEAD
+  const perms = getDocumentPermissions(currentDocument, user);
   const isLatestVersion =
-    displayedVersion?._id === (latestVersion?._id || currentDocument?.currentVersionId?._id || currentDocument?.currentVersionId);
-
-  const isDisplayedApproved = displayedVersion?.isApproved;
-
-  const formatDate = (dateStr) => {
-    if (!dateStr) return 'N/A';
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit',
-    });
-  };
-
-  const getActionColor = (action) => {
-    const map = {
-      CREATE: 'text-emerald-700 bg-emerald-50 border border-emerald-200',
-      EDIT: 'text-blue-700 bg-blue-50 border border-blue-200',
-      ROLLBACK: 'text-amber-700 bg-amber-50 border border-amber-200',
-      APPROVE: 'text-purple-700 bg-purple-50 border border-purple-200',
-      ACCESS_CHANGE: 'text-cyan-700 bg-cyan-50 border border-cyan-200',
-      BRANCH_CREATE: 'text-indigo-700 bg-indigo-50 border border-indigo-200',
-      BRANCH_DELETE: 'text-rose-700 bg-rose-50 border border-rose-200',
-      MR_CREATE: 'text-sky-700 bg-sky-50 border border-sky-200',
-      MR_REVIEW: 'text-violet-700 bg-violet-50 border border-violet-200',
-      MR_MERGE: 'text-emerald-700 bg-emerald-50 border border-emerald-200',
-      MR_CLOSE: 'text-gray-700 bg-gray-100 border border-gray-200',
-      WORKFLOW_TRANSITION: 'text-fuchsia-700 bg-fuchsia-50 border border-fuchsia-200',
-      COMMENT_CREATE: 'text-teal-700 bg-teal-50 border border-teal-200',
-    };
-    return map[action] || 'text-gray-600 bg-gray-50 border border-gray-200';
-  };
+    displayedVersion?._id ===
+    (latestVersion?._id || currentDocument?.currentVersionId?._id || currentDocument?.currentVersionId);
 
   if (!currentDocument) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col">
-        <Navbar />
-        <div className="flex-1 flex justify-center items-center">
-          <div className="flex flex-col items-center gap-3">
-            <div className="animate-spin h-8 w-8 border-2 border-brand-200 border-t-brand-600 rounded-full" />
-            <span className="text-sm text-gray-400">Loading document...</span>
-          </div>
-        </div>
-      </div>
+      <AppLayout>
+        <LoadingState message="Loading document workspace..." />
+      </AppLayout>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Navbar />
-
-      {/* ── Top Bar ────────────────────────────────────────────── */}
-      <div className="bg-white border-b border-gray-200 sticky top-[60px] z-40 shadow-nav">
-        <div className="max-w-[1600px] mx-auto px-4 py-3">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            {/* Breadcrumb + Title */}
-            <div className="flex items-center gap-2 min-w-0">
+    <AppLayout>
+      <div className="space-y-4">
+        {/* Document Workspace Header */}
+        <div className="bg-white border border-[#E3E3EA] rounded-2xl p-4 sm:p-5 shadow-card">
+          <div className="flex items-start justify-between gap-4 flex-wrap">
+            <div className="flex items-start gap-3 min-w-0">
               <button
-                onClick={() => navigate('/')}
-                className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors flex-shrink-0"
-                title="Back to documents"
+                type="button"
+                onClick={() => navigate('/documents')}
+                className="p-2 rounded-xl border border-[#E3E3EA] hover:bg-[#F0F0F5] text-[#36364A] flex-shrink-0"
+                title="Back to Documents"
               >
-                <ArrowLeft className="h-5 w-5 text-gray-400" />
+                <ArrowLeft className="h-4 w-4" />
               </button>
 
-              {/* Breadcrumb */}
-              <div className="flex items-center gap-1.5 text-sm text-gray-400">
-                <span className="hover:text-gray-600 cursor-pointer" onClick={() => navigate('/')}>Documents</span>
-                <ChevronRight className="h-3.5 w-3.5" />
-              </div>
-
               <div className="min-w-0">
-                <div className="flex items-center gap-3">
-                  <h1 className="text-base font-semibold text-gray-900 flex items-center gap-2 truncate">
-                    <FileText className="h-4 w-4 text-brand-600 flex-shrink-0" />
-                    {currentDocument.title}
-                  </h1>
+                <div className="flex items-center gap-1.5 text-xs text-[#9292A5] mb-1">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/documents')}
+                    className="hover:text-[#36364A]"
+                  >
+                    Documents
+                  </button>
+                  <ChevronRight className="h-3 w-3" />
+                  <span className="truncate">{currentDocument.title}</span>
+                </div>
+
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h1 className="text-lg font-bold text-[#36364A] truncate">{currentDocument.title}</h1>
                   <BranchDropdown
                     branches={branches}
                     currentBranch={currentBranch}
                     onSelectBranch={handleSwitchBranch}
                     onCreateBranchClick={() => setShowBranchModal(true)}
-                    isEditor={isEditor}
+                    onDeleteBranch={(bName) => setBranchToDelete(bName)}
+                    isEditor={perms.isEditor}
                   />
+                  <WorkflowStatusBadge status={currentDocument.workflowStatus} />
                 </div>
-                <div className="flex items-center gap-3 text-xs text-gray-400 mt-0.5 flex-wrap">
-                  <span>by {currentDocument.createdBy?.username}</span>
-                  {insights && (
-                     <span className="flex items-center gap-3 border-l border-gray-200 pl-3">
-                       <span title="Owner" className="flex items-center gap-1 font-medium"><OwnerIcon className="h-3 w-3 text-emerald-600" /> {insights.owner}</span>
-                       <span title="Editors" className="flex items-center gap-1 font-medium"><Edit2 className="h-3 w-3 text-blue-600" /> {insights.editors}</span>
-                       <span title="Viewers" className="flex items-center gap-1 font-medium"><Eye className="h-3 w-3 text-purple-600" /> {insights.viewers}</span>
-                       <span title="Approvers" className="flex items-center gap-1 font-medium"><ShieldCheck className="h-3 w-3 text-amber-600" /> {insights.approvers}</span>
-                       <span title="Contributors" className="flex items-center gap-1 text-brand-600 font-medium px-1.5 py-0.5 bg-brand-50 rounded-md"><Users className="h-3 w-3" /> {insights.contributors}</span>
-                     </span>
-                  )}
+
+                <div className="flex items-center gap-3 text-xs text-[#9292A5] mt-1.5 flex-wrap">
+                  <span>Owner: {currentDocument.accessControl?.owner?.username || currentDocument.createdBy?.username}</span>
                   {displayedVersion && (
-                    <span className="text-brand-600 font-medium border-l border-gray-200 pl-3">
+                    <span className="font-semibold text-[#403F5E]">
                       Viewing v{displayedVersion.versionNumber}
-                      {isLatestVersion && <span className="ml-1 text-emerald-600">(latest)</span>}
+                      {isLatestVersion && ' (HEAD)'}
                     </span>
                   )}
-                  {isDisplayedApproved && (
-                    <span className="flex items-center gap-1 text-emerald-600">
-                      <CheckCircle className="h-3 w-3" /> Approved
+                  {displayedVersion?.isApproved && (
+                    <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                      <CheckCircle className="h-3.5 w-3.5" /> Version Approved
+                    </span>
+                  )}
+                  {insights && (
+                    <span className="inline-flex items-center gap-1 text-[#36364A]">
+                      <Users className="h-3.5 w-3.5 text-[#403F5E]" />
+                      {insights.contributors} contributors
                     </span>
                   )}
                 </div>
               </div>
             </div>
 
-            {/* Action Buttons — all operate on the DISPLAYED (selected) version */}
+            {/* Header Actions */}
             <div className="flex items-center gap-2 flex-wrap">
-              {/* Live Presence Collaborators */}
               {activeCollaborators.length > 0 && (
                 <div
-                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-xl"
-                  title={`Active viewers: ${activeCollaborators.map((u) => `${u.username} (${u.activeBranch})`).join(', ')}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#E9E5FF] border border-[#D6CEFF] rounded-xl text-xs font-semibold text-[#403F5E]"
+                  title={activeCollaborators
+                    .map((u) => `${u.username} (${u.activeBranch})`)
+                    .join(', ')}
                 >
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-[11px] font-semibold text-emerald-700">
-                    {activeCollaborators.length} online
-                  </span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  {activeCollaborators.length} viewing now
                 </div>
               )}
 
-              {/* Owner: Manage Access & Tags */}
-              {isOwner && (
-                <button
-                  onClick={() => setShowAccessModal(true)}
-                  className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-sm font-medium rounded-xl transition-all shadow-sm"
-                  title="Manage Collaborators, Tags & Visibility"
-                >
-                  <Settings className="h-4 w-4 text-gray-500" />
-                  <span className="hidden md:inline">Access & Tags</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  downloadTextFile(
+                    `${currentDocument.title}-v${displayedVersion?.versionNumber || 1}`,
+                    displayedVersion?.content || editContent
+                  );
+                  toast.success('Downloaded version text');
+                }}
+                className="flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E3E3EA] hover:bg-[#F0F0F5] text-[#36364A] text-xs font-semibold rounded-xl"
+                title="Download current version text"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download
+              </button>
 
-              {/* Request Access — for public viewers */}
-              {isPublicViewer && (
+              {perms.isPublicViewer && (
                 <button
+                  type="button"
                   onClick={handleRequestAccess}
                   disabled={requestingAccess}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-sm font-medium rounded-xl transition-all active:scale-[0.98] shadow-sm"
-                  title="Request Editor Access"
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-[#403F5E] hover:bg-[#36354F] disabled:opacity-50 text-white text-xs font-semibold rounded-xl"
                 >
-                  <ShieldCheck className="h-4 w-4" />
-                  {requestingAccess ? 'Requesting...' : 'Request Edit Access'}
+                  <Shield className="h-3.5 w-3.5" />
+                  {requestingAccess ? 'Sending...' : 'Request Edit Access'}
                 </button>
               )}
 
-              {/* Compare — shown when 2 versions ticked */}
+              {perms.isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setShowAccessModal(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E3E3EA] hover:bg-[#F0F0F5] text-[#36364A] text-xs font-semibold rounded-xl"
+                >
+                  <Settings className="h-3.5 w-3.5 text-[#403F5E]" />
+                  Access &amp; Settings
+                </button>
+              )}
+
               {compareSelection.length === 2 && (
                 <button
+                  type="button"
                   onClick={handleCompare}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded-xl transition-all active:scale-[0.98] shadow-sm"
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-[#403F5E] hover:bg-[#36354F] text-white text-xs font-semibold rounded-xl"
                 >
-                  <GitCompare className="h-4 w-4" />
+                  <GitCompare className="h-3.5 w-3.5" />
                   Compare Selected
                 </button>
               )}
 
-              {/* Approve — shown when displayed version is NOT yet approved and user is approver */}
-              {isApprover && displayedVersion && !isDisplayedApproved && (
+              {perms.isApprover && displayedVersion && !displayedVersion.isApproved && (
                 <button
-                  onClick={handleApprove}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-xl transition-all active:scale-[0.98] shadow-sm"
-                  title={`Approve version v${displayedVersion.versionNumber}`}
+                  type="button"
+                  onClick={handleApproveVersion}
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl"
                 >
-                  <Shield className="h-4 w-4" />
+                  <Shield className="h-3.5 w-3.5" />
                   Approve v{displayedVersion.versionNumber}
                 </button>
               )}
 
-              {/* Rollback — shown for editors when viewing a non-latest version */}
-              {isEditor && displayedVersion && !isLatestVersion && (
+              {perms.isEditor && displayedVersion && !isLatestVersion && (
                 <button
+                  type="button"
                   onClick={() => setShowRollbackModal(true)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium rounded-xl transition-all active:scale-[0.98] shadow-sm"
-                  title={`Rollback to v${displayedVersion.versionNumber}`}
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-xl"
                 >
-                  <RotateCcw className="h-4 w-4" />
+                  <RotateCcw className="h-3.5 w-3.5" />
                   Rollback to v{displayedVersion.versionNumber}
                 </button>
               )}
             </div>
           </div>
         </div>
-      </div>
 
-      {/* ── Main Content ────────────────────────────────────────── */}
-      <div className="max-w-[1600px] mx-auto px-4 py-6 page-enter">
-        <div className="flex gap-6">
+        {/* Multi-Stage Workflow Banner */}
+        <WorkflowBanner documentId={id} onTransitioned={loadDocument} />
 
-          {/* ── SIDEBAR: Version Timeline ──────────────────────── */}
-          <div className="w-72 flex-shrink-0">
-            <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden sticky top-32 shadow-card">
-              <div className="p-3.5 border-b border-gray-100 bg-gray-50/50">
-                <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-                  <History className="h-4 w-4 text-brand-600" />
-                  Version History
-                  <span className="ml-auto text-xs text-gray-400 font-normal">{versions.length} versions</span>
-                </h2>
-
-                {/* Branch filter pills */}
-                <div className="flex items-center gap-1 mt-2.5 bg-gray-100 p-0.5 rounded-lg w-full text-center">
+        {/* Main Workspace Grid: Content Area + Version Timeline Sidebar */}
+        <div className="flex flex-col lg:flex-row gap-5">
+          {/* Left / Main Workspace */}
+          <div className="flex-1 min-w-0 space-y-4">
+            {/* Navigation Tabs */}
+            <div className="inline-flex flex-wrap items-center gap-1 bg-white border border-[#E3E3EA] p-1 rounded-2xl shadow-card">
+              {[
+                { key: 'content', label: 'Editor & Viewer', icon: FileText },
+                { key: 'merge-requests', label: 'Merge Requests', icon: GitPullRequest },
+                { key: 'comments', label: 'Comments', icon: MessageSquare },
+                { key: 'branches', label: 'Branches', icon: GitBranch },
+                { key: 'info', label: 'Permissions & Info', icon: Info },
+                { key: 'audit', label: 'Audit Log', icon: History },
+              ].map((t) => {
+                const Icon = t.icon;
+                const active = activeTab === t.key;
+                return (
                   <button
+                    key={t.key}
                     type="button"
-                    onClick={() => {
-                      setBranchFilter('all');
-                      fetchVersions(id, 1, null);
-                    }}
-                    className={`flex-1 py-1 rounded-md text-[11px] font-semibold transition-all ${
-                      branchFilter === 'all'
-                        ? 'bg-white text-gray-900 shadow-sm'
-                        : 'text-gray-500 hover:text-gray-800'
+                    onClick={() => setActiveTab(t.key)}
+                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[#E9E5FF] text-[#36364A]'
+                        : 'text-[#9292A5] hover:text-[#36364A] hover:bg-[#F0F0F5]'
                     }`}
                   >
-                    All Commits
+                    <Icon className="h-3.5 w-3.5" />
+                    {t.label}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBranchFilter('current');
-                      fetchVersions(id, 1, currentBranch);
-                    }}
-                    className={`flex-1 py-1 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 ${
-                      branchFilter === 'current'
-                        ? 'bg-white text-purple-700 shadow-sm'
-                        : 'text-gray-500 hover:text-gray-800'
-                    }`}
-                  >
-                    <GitBranch className="h-3 w-3" />
-                    <span className="truncate max-w-[80px]">{currentBranch}</span>
-                  </button>
-                </div>
-                {compareSelection.length > 0 && (
-                  <p className="text-[11px] text-purple-600 mt-1.5 font-medium">
-                    {compareSelection.length}/2 selected — {compareSelection.length < 2 ? 'pick one more to compare' : 'ready to compare!'}
-                  </p>
-                )}
-                {compareSelection.length > 0 && (
-                  <button
-                    onClick={() => setCompareSelection([])}
-                    className="text-[11px] text-gray-400 hover:text-red-500 mt-0.5 flex items-center gap-1 transition-colors"
-                  >
-                    <X className="h-3 w-3" /> Clear selection
-                  </button>
-                )}
-              </div>
-              <div className="max-h-[calc(100vh-260px)] overflow-y-auto p-2">
-                <VersionTimeline
-                  versions={versions}
-                  currentVersionId={currentDocument.currentVersionId?._id || currentDocument.currentVersionId}
-                  selectedVersionId={displayedVersion?._id}
-                  onSelect={handleSelectVersion}
-                  onCompareSelect={handleCompareSelect}
-                  compareSelection={compareSelection}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* ── MAIN PANEL ──────────────────────────────────────── */}
-          <div className="flex-1 min-w-0">
-
-            {/* Approval Lifecycle Banner */}
-            <WorkflowBanner documentId={id} onTransitioned={loadDocument} />
-
-            {/* Tab Switcher */}
-            <div className="flex items-center gap-0.5 mb-4 bg-gray-100 p-1 rounded-xl w-fit flex-wrap">
-              <button
-                onClick={() => setActiveTab('content')}
-                className={`flex items-center gap-2 px-4 py-2 text-sm rounded-lg transition-all font-medium ${
-                  activeTab === 'content' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                }`}
-              >
-                <FileText className="h-4 w-4" />
-                Content
-              </button>
-              <button
-                onClick={() => setActiveTab('merge-requests')}
-                className={`flex items-center gap-2 px-4 py-2 text-sm rounded-lg transition-all font-medium ${
-                  activeTab === 'merge-requests' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                }`}
-              >
-                <GitPullRequest className="h-4 w-4" />
-                Merge Requests
-              </button>
-              <button
-                onClick={() => setActiveTab('comments')}
-                className={`flex items-center gap-2 px-4 py-2 text-sm rounded-lg transition-all font-medium ${
-                  activeTab === 'comments' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                }`}
-              >
-                <MessageSquare className="h-4 w-4" />
-                Comments
-              </button>
-              <button
-                onClick={() => setActiveTab('audit')}
-                className={`flex items-center gap-2 px-4 py-2 text-sm rounded-lg transition-all font-medium ${
-                  activeTab === 'audit' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                }`}
-              >
-                <History className="h-4 w-4" />
-                Audit Log
-              </button>
+                );
+              })}
             </div>
 
-            {activeTab === 'content' ? (
+            {activeTab === 'content' && (
               <div className="space-y-4">
-                {/* Edit mode toggle — only for editors viewing the LATEST version */}
-                {isEditor && (
-                  <div className="flex items-center gap-3">
+                {perms.isEditor && (
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
                     <button
+                      type="button"
                       onClick={() => {
                         if (!isLatestVersion && !isEditing) {
-                          toast('ℹ️ You are editing an old version. Committing will create a new version from this content.', {
-                            duration: 4000,
-                            icon: '📋',
-                          });
+                          toast(
+                            `Editing older v${displayedVersion?.versionNumber}. Saving commits a new version on "${currentBranch}".`,
+                            { icon: 'ℹ️' }
+                          );
                         }
                         setIsEditing(!isEditing);
                       }}
-                      className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-xl transition-all border ${
+                      className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border transition-colors ${
                         isEditing
-                          ? 'bg-brand-600 border-brand-600 text-white shadow-sm shadow-brand-200'
-                          : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400'
+                          ? 'bg-[#403F5E] border-[#403F5E] text-white'
+                          : 'bg-white border-[#E3E3EA] text-[#36364A] hover:bg-[#F0F0F5]'
                       }`}
                     >
-                      {isEditing
-                        ? <><Edit3 className="h-4 w-4" /> Editing Mode</>
-                        : <><Eye className="h-4 w-4" /> View Mode — Click to Edit</>}
+                      {isEditing ? (
+                        <>
+                          <Edit3 className="h-3.5 w-3.5" /> Editing Mode
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3.5 w-3.5" /> View Mode — Switch to Edit
+                        </>
+                      )}
                     </button>
 
                     {!isLatestVersion && (
-                      <span className="text-xs px-2.5 py-1.5 bg-amber-50 border border-amber-200 text-amber-700 rounded-lg font-medium">
-                        Viewing v{displayedVersion?.versionNumber} — not the latest
+                      <span className="text-xs px-3 py-1.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl font-medium">
+                        Viewing historical version v{displayedVersion?.versionNumber}
                       </span>
                     )}
                   </div>
                 )}
 
-                {/* Content Area */}
-                <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-card">
+                <div className="bg-white border border-[#E3E3EA] rounded-2xl overflow-hidden shadow-card">
                   {isEditing ? (
                     <textarea
                       value={editContent}
                       onChange={(e) => setEditContent(e.target.value)}
-                      className="w-full min-h-[520px] p-5 bg-transparent text-gray-800 text-sm font-mono resize-y focus:outline-none leading-relaxed"
-                      placeholder="Enter document content..."
+                      className="w-full min-h-[480px] p-5 bg-transparent text-[#36364A] text-sm font-mono resize-y focus:outline-none leading-relaxed"
+                      placeholder="Enter document text..."
                       autoFocus
                     />
-                  ) : activeTab === 'merge-requests' ? (
-              <MergeRequestPanel
-                documentId={id}
-                branches={branches}
-                currentBranch={currentBranch}
-                isEditor={isEditor}
-                isApprover={isApprover}
-                onMerged={loadDocument}
-              />
-            ) : activeTab === 'comments' ? (
-              <CommentsPanel documentId={id} displayedVersion={displayedVersion} />
-            ) : (
-                    <pre className="p-5 text-sm text-gray-700 font-mono whitespace-pre-wrap break-words min-h-[520px] leading-relaxed">
-                      {editContent || 'No content.'}
-                    </pre>
+                  ) : (
+                    <DocumentViewer content={editContent} />
                   )}
                 </div>
 
-                {/* Commit Controls — shown in edit mode */}
                 {isEditing && (
-                  <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-card">
-                    <p className="text-xs text-gray-500 mb-3 flex items-center gap-1.5 flex-wrap">
-                      Committing will create a <span className="text-brand-600 font-semibold">new version</span> on branch
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-50 text-purple-700 font-semibold rounded-md border border-purple-200 text-[11px]">
+                  <div className="bg-white border border-[#E3E3EA] rounded-2xl p-4 shadow-card space-y-3">
+                    <p className="text-xs text-[#9292A5] flex items-center gap-1.5 flex-wrap">
+                      Commit target branch:
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#E9E5FF] text-[#36364A] font-mono font-semibold rounded-md">
                         <GitBranch className="h-3 w-3" />
                         {currentBranch}
                       </span>
                     </p>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
                       <input
                         type="text"
-                        placeholder="Describe your changes (e.g., 'Fixed typo in section 2')"
+                        placeholder="Commit message (e.g. Updated section 2 overview)"
                         value={commitMessage}
                         onChange={(e) => setCommitMessage(e.target.value)}
-                        className="flex-1 px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all"
-                        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) handleSaveVersion(); }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) handleSaveVersion();
+                        }}
+                        className="flex-1 min-w-[220px] px-3.5 py-2.5 bg-white border border-[#E3E3EA] rounded-xl text-sm text-[#36364A] focus:outline-none focus:border-[#A69AEF]"
                       />
                       <button
+                        type="button"
                         onClick={handleSaveVersion}
                         disabled={saving || !commitMessage.trim()}
-                        className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium rounded-xl transition-all text-sm whitespace-nowrap active:scale-[0.98] shadow-sm"
+                        className="flex items-center gap-1.5 px-4 py-2.5 bg-[#403F5E] hover:bg-[#36354F] disabled:opacity-40 text-white text-xs font-semibold rounded-xl"
                       >
                         <Save className="h-4 w-4" />
-                        {saving ? 'Saving...' : 'Commit New Version'}
+                        {saving ? 'Committing...' : 'Commit New Version'}
                       </button>
                       <button
+                        type="button"
                         onClick={() => {
                           setIsEditing(false);
                           setEditContent(displayedVersion?.content || '');
                         }}
-                        className="p-2.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
-                        title="Cancel editing"
+                        className="p-2.5 border border-[#E3E3EA] text-[#9292A5] hover:text-red-600 rounded-xl"
+                        title="Discard edits"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -715,76 +628,229 @@ export default function DocumentPage() {
                   </div>
                 )}
               </div>
-            ) : activeTab === 'merge-requests' ? (
+            )}
+
+            {activeTab === 'merge-requests' && (
               <MergeRequestPanel
                 documentId={id}
                 branches={branches}
                 currentBranch={currentBranch}
-                isEditor={isEditor}
-                isApprover={isApprover}
+                isEditor={perms.isEditor}
+                isApprover={perms.isApprover}
                 onMerged={loadDocument}
               />
-            ) : activeTab === 'comments' ? (
+            )}
+
+            {activeTab === 'comments' && (
               <CommentsPanel documentId={id} displayedVersion={displayedVersion} />
-            ) : (
-              /* Audit Log Tab */
-              <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-card">
-                <div className="p-3.5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-gray-900">Full Audit Trail</h3>
+            )}
+
+            {activeTab === 'branches' && (
+              <div className="bg-white border border-[#E3E3EA] rounded-2xl shadow-card overflow-hidden">
+                <div className="px-5 py-4 border-b border-[#E3E3EA] flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#36364A]">Document Branches ({branches.length})</h3>
+                    <p className="text-xs text-[#9292A5]">
+                      Default branch <span className="font-mono">main</span> cannot be deleted.
+                    </p>
+                  </div>
+                  {perms.isEditor && (
+                    <button
+                      type="button"
+                      onClick={() => setShowBranchModal(true)}
+                      className="flex items-center gap-1.5 px-3.5 py-2 bg-[#403F5E] hover:bg-[#36354F] text-white text-xs font-semibold rounded-xl"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      New Branch
+                    </button>
+                  )}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#E3E3EA] bg-[#F0F0F5]/60 text-[11px] font-bold uppercase tracking-wider text-[#9292A5]">
+                        <th className="py-3 px-4">Branch</th>
+                        <th className="py-3 px-4">HEAD Version</th>
+                        <th className="py-3 px-4">Base Version</th>
+                        <th className="py-3 px-4">Created By</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E3E3EA] text-xs">
+                      {branches.map((b) => (
+                        <tr key={b._id} className="hover:bg-[#F0F0F5]/40">
+                          <td className="py-3 px-4 font-mono font-semibold text-[#36364A]">
+                            {b.name}
+                            {b.isDefault && (
+                              <span className="ml-2 px-1.5 py-0.5 text-[10px] font-sans bg-[#403F5E] text-white rounded">
+                                default
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[#403F5E]">
+                            v{b.headVersionId?.versionNumber || '—'}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[#9292A5]">
+                            v{b.baseVersionId?.versionNumber || '—'}
+                          </td>
+                          <td className="py-3 px-4 text-[#9292A5]">
+                            {b.createdBy?.username || 'System'}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleSwitchBranch(b.name)}
+                                className={`px-3 py-1 rounded-lg font-semibold ${
+                                  b.name === currentBranch
+                                    ? 'bg-[#E9E5FF] text-[#36364A]'
+                                    : 'border border-[#E3E3EA] hover:bg-[#F0F0F5] text-[#36364A]'
+                                }`}
+                              >
+                                {b.name === currentBranch ? 'Active' : 'Switch'}
+                              </button>
+                              {perms.isEditor && !b.isDefault && (
+                                <button
+                                  type="button"
+                                  onClick={() => setBranchToDelete(b.name)}
+                                  className="p-1.5 rounded-lg border border-[#E3E3EA] text-[#9292A5] hover:text-red-600 hover:bg-red-50"
+                                  title={`Delete ${b.name}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'info' && (
+              <div className="bg-white border border-[#E3E3EA] rounded-2xl p-5 shadow-card space-y-5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#36364A]">Document Information &amp; ACLs</h3>
+                  {perms.isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAccessModal(true)}
+                      className="px-3.5 py-1.5 bg-[#403F5E] text-white text-xs font-semibold rounded-xl"
+                    >
+                      Manage Access &amp; Metadata
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div className="p-3.5 rounded-xl bg-[#F0F0F5]/60 border border-[#E3E3EA]">
+                    <p className="text-[#9292A5] font-semibold">Visibility</p>
+                    <p className="text-[#36364A] font-bold capitalize mt-1">{currentDocument.visibility}</p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#F0F0F5]/60 border border-[#E3E3EA]">
+                    <p className="text-[#9292A5] font-semibold">Last Updated</p>
+                    <p className="text-[#36364A] font-bold mt-1">{formatDate(currentDocument.updatedAt)}</p>
+                  </div>
+                </div>
+
+                {currentDocument.description && (
+                  <div className="text-xs">
+                    <p className="font-semibold text-[#9292A5] mb-1">Description</p>
+                    <p className="text-[#36364A]">{currentDocument.description}</p>
+                  </div>
+                )}
+
+                {currentDocument.tags?.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold text-[#9292A5] mb-1.5">Tags</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {currentDocument.tags.map((t) => (
+                        <span
+                          key={t}
+                          className="px-2.5 py-1 bg-[#E9E5FF] text-[#36364A] text-xs font-semibold rounded-lg"
+                        >
+                          #{t}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  {[
+                    { title: 'Editors', list: currentDocument.accessControl?.editors || [] },
+                    { title: 'Approvers', list: currentDocument.accessControl?.approvers || [] },
+                    { title: 'Viewers', list: currentDocument.accessControl?.viewers || [] },
+                  ].map((group) => (
+                    <div key={group.title} className="p-3.5 rounded-xl border border-[#E3E3EA]">
+                      <p className="font-bold text-[#36364A] mb-2">
+                        {group.title} ({group.list.length})
+                      </p>
+                      {group.list.length === 0 ? (
+                        <p className="text-[#9292A5]">None assigned</p>
+                      ) : (
+                        <ul className="space-y-1 text-[#36364A]">
+                          {group.list.map((u) => (
+                            <li key={u._id || u} className="truncate">
+                              • {u.username || u}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'audit' && (
+              <div className="bg-white border border-[#E3E3EA] rounded-2xl shadow-card overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#E3E3EA] bg-[#F0F0F5]/60 flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#36364A]">Document Audit Trail</h3>
                   <button
+                    type="button"
                     onClick={loadAuditLog}
-                    className="text-xs text-brand-600 hover:text-brand-800 font-medium transition-colors"
+                    className="text-xs font-semibold text-[#403F5E] hover:underline"
                   >
                     Refresh
                   </button>
                 </div>
                 {loadingAudit ? (
-                  <div className="flex justify-center py-10">
-                    <div className="animate-spin h-6 w-6 border-2 border-brand-200 border-t-brand-600 rounded-full" />
-                  </div>
+                  <div className="py-10 text-center text-xs text-[#9292A5]">Loading audit log...</div>
                 ) : auditLogs.length === 0 ? (
-                  <div className="text-center py-10 text-gray-400 text-sm">No audit entries yet.</div>
-                ) : activeTab === 'merge-requests' ? (
-              <MergeRequestPanel
-                documentId={id}
-                branches={branches}
-                currentBranch={currentBranch}
-                isEditor={isEditor}
-                isApprover={isApprover}
-                onMerged={loadDocument}
-              />
-            ) : activeTab === 'comments' ? (
-              <CommentsPanel documentId={id} displayedVersion={displayedVersion} />
-            ) : (
-                  <div className="divide-y divide-gray-100">
+                  <div className="py-10 text-center text-xs text-[#9292A5]">No audit events logged yet.</div>
+                ) : (
+                  <div className="divide-y divide-[#E3E3EA]">
                     {auditLogs.map((log) => (
-                      <div key={log._id} className="flex items-start gap-4 px-4 py-3.5 hover:bg-gray-50/50 transition-colors">
-                        <span className={`px-2 py-0.5 text-[11px] font-semibold rounded-md flex-shrink-0 mt-0.5 ${getActionColor(log.action)}`}>
-                          {log.action}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm text-gray-600">
-                            <span className="font-medium text-gray-900">{log.performedBy?.username || 'System'}</span>
-                            {' '}·{' '}
-                            {log.action === 'CREATE' && 'Created document'}
-                            {log.action === 'EDIT' && 'Committed new version'}
-                            {log.action === 'ROLLBACK' && 'Rolled back'}
-                            {log.action === 'APPROVE' && 'Approved version'}
-                            {log.action === 'ACCESS_CHANGE' && 'Changed access control'}
-                            {log.action === 'BRANCH_CREATE' && `Created branch "${log.metadata?.branchName}"`}
-                            {log.action === 'BRANCH_DELETE' && `Deleted branch "${log.metadata?.branchName}"`}
-                            {log.action === 'MR_CREATE' && `Opened Merge Request #${log.metadata?.mrNumber} (${log.metadata?.sourceBranch} → ${log.metadata?.targetBranch})`}
-                            {log.action === 'MR_REVIEW' && `Reviewed MR #${log.metadata?.mrNumber} (${log.metadata?.decision})`}
-                            {log.action === 'MR_MERGE' && `Merged MR #${log.metadata?.mrNumber} (${log.metadata?.sourceBranch} → ${log.metadata?.targetBranch})`}
-                            {log.action === 'MR_CLOSE' && `Closed MR #${log.metadata?.mrNumber}`}
-                            {log.action === 'WORKFLOW_TRANSITION' && `Moved workflow from ${log.metadata?.fromStatus} to ${log.metadata?.toStatus}`}
-                            {log.action === 'COMMENT_CREATE' && 'Posted a review comment'}
+                      <div key={log._id} className="px-4 py-3 flex items-start justify-between gap-3 text-xs">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold rounded-md border flex-shrink-0 ${
+                              ACTION_BADGES[log.action] || 'bg-[#F0F0F5] text-[#36364A] border-[#E3E3EA]'
+                            }`}
+                          >
+                            {log.action}
+                          </span>
+                          <p className="text-[#36364A]">
+                            <span className="font-semibold">{log.performedBy?.username || 'System'}</span>{' '}
+                            • {log.action.replace(/_/g, ' ').toLowerCase()}
                             {log.metadata?.versionNumber && (
-                              <span className="text-brand-600 ml-1 font-medium">v{log.metadata.versionNumber}</span>
+                              <span className="font-mono font-semibold text-[#403F5E] ml-1">
+                                v{log.metadata.versionNumber}
+                              </span>
+                            )}
+                            {log.metadata?.branchName && (
+                              <span className="font-mono text-[#9292A5] ml-1">
+                                ({log.metadata.branchName})
+                              </span>
                             )}
                           </p>
                         </div>
-                        <span className="text-xs text-gray-400 flex-shrink-0 mt-0.5">{formatDate(log.createdAt)}</span>
+                        <span className="text-[11px] text-[#9292A5] flex-shrink-0">
+                          {formatDate(log.createdAt)}
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -792,30 +858,108 @@ export default function DocumentPage() {
               </div>
             )}
           </div>
+
+          {/* Right Secondary Panel: Version Timeline */}
+          <aside className="w-full lg:w-80 flex-shrink-0">
+            <div className="bg-white border border-[#E3E3EA] rounded-2xl shadow-card overflow-hidden lg:sticky lg:top-20">
+              <div className="p-4 border-b border-[#E3E3EA] bg-[#F0F0F5]/60">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-[#36364A] flex items-center gap-2">
+                    <History className="h-4 w-4 text-[#403F5E]" />
+                    Version History
+                  </h2>
+                  <span className="text-xs font-semibold text-[#9292A5]">{versions.length}</span>
+                </div>
+
+                <div className="flex items-center gap-1 mt-3 bg-white border border-[#E3E3EA] p-0.5 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBranchFilter('all');
+                      fetchVersions(id, 1, null);
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                      branchFilter === 'all' ? 'bg-[#E9E5FF] text-[#36364A]' : 'text-[#9292A5]'
+                    }`}
+                  >
+                    All Branches
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBranchFilter('current');
+                      fetchVersions(id, 1, currentBranch);
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-colors truncate px-1 ${
+                      branchFilter === 'current' ? 'bg-[#E9E5FF] text-[#36364A]' : 'text-[#9292A5]'
+                    }`}
+                  >
+                    {currentBranch}
+                  </button>
+                </div>
+
+                {compareSelection.length > 0 && (
+                  <div className="mt-2.5 flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-[#403F5E]">
+                      {compareSelection.length}/2 selected for diff
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCompareSelection([])}
+                      className="text-[#9292A5] hover:text-red-600"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="max-h-[540px] overflow-y-auto p-2.5">
+                <VersionTimeline
+                  versions={versions}
+                  currentVersionId={latestVersion?._id || currentDocument.currentVersionId?._id || currentDocument.currentVersionId}
+                  selectedVersionId={displayedVersion?._id}
+                  onSelect={handleSelectVersion}
+                  onCompareSelect={handleCompareSelect}
+                  compareSelection={compareSelection}
+                />
+              </div>
+            </div>
+          </aside>
         </div>
       </div>
 
-      {/* Rollback Confirmation Modal */}
+      {/* Confirmation Modals */}
       <ConfirmModal
         isOpen={showRollbackModal}
         title={`Rollback to v${displayedVersion?.versionNumber}?`}
-        message={`This will create a NEW version with the content from v${displayedVersion?.versionNumber} (authored by ${displayedVersion?.author?.username}). The action is recorded in the audit log.`}
+        message={`This creates a NEW version on "${currentBranch}" using content from v${displayedVersion?.versionNumber}. Existing version history remains preserved.`}
         confirmText={`Rollback to v${displayedVersion?.versionNumber}`}
         danger
         onConfirm={handleRollback}
         onCancel={() => setShowRollbackModal(false)}
       />
 
-      {/* New Branch Modal */}
+      <ConfirmModal
+        isOpen={Boolean(branchToDelete)}
+        title={`Delete branch "${branchToDelete}"?`}
+        message="This removes the branch pointer while keeping committed versions in audit history."
+        confirmText="Delete Branch"
+        danger
+        onConfirm={handleDeleteBranch}
+        onCancel={() => setBranchToDelete(null)}
+      />
+
       <NewBranchModal
         isOpen={showBranchModal}
         onClose={() => setShowBranchModal(false)}
         onCreate={handleCreateBranch}
         baseVersionNumber={displayedVersion?.versionNumber || 1}
+        versions={versions}
+        selectedFromVersionId={displayedVersion?._id}
         loading={creatingBranch}
       />
 
-      {/* Access Control & Settings Modal */}
       {showAccessModal && (
         <AccessControlModal
           document={currentDocument}
@@ -823,6 +967,6 @@ export default function DocumentPage() {
           onUpdated={loadDocument}
         />
       )}
-    </div>
+    </AppLayout>
   );
 }

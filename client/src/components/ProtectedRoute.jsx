@@ -6,10 +6,10 @@ export default function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-[#F0F0F5]">
         <div className="flex flex-col items-center gap-3">
-          <div className="animate-spin rounded-full h-8 w-8 border-2 border-brand-200 border-t-brand-600"></div>
-          <span className="text-sm text-gray-400">Loading...</span>
+          <div className="animate-spin rounded-full h-8 w-8 border-2 border-[#E9E5FF] border-t-[#403F5E]" />
+          <span className="text-sm text-[#9292A5] font-medium">Loading workspace...</span>
         </div>
       </div>
     );

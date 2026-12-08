@@ -4,6 +4,9 @@ import { Upload, FileText, X } from 'lucide-react';
 export default function FileUpload({ onUpload, loading }) {
   const [file, setFile] = useState(null);
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [tags, setTags] = useState('');
+  const [visibility, setVisibility] = useState('private');
   const [message, setMessage] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef(null);
@@ -32,6 +35,9 @@ export default function FileUpload({ onUpload, loading }) {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('title', title || file.name.replace(/\.[^/.]+$/, ''));
+    if (description.trim()) formData.append('description', description.trim());
+    if (tags.trim()) formData.append('tags', tags.trim());
+    formData.append('visibility', visibility);
     formData.append('message', message || `Uploaded ${file.name}`);
     onUpload(formData);
   };
@@ -40,15 +46,18 @@ export default function FileUpload({ onUpload, loading }) {
     <form onSubmit={handleSubmit} className="space-y-4">
       <div
         onDrop={handleDrop}
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
+        }}
         onDragLeave={() => setDragOver(false)}
         onClick={() => inputRef.current?.click()}
-        className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all ${
+        className={`border-2 border-dashed rounded-2xl p-7 text-center cursor-pointer transition-colors ${
           dragOver
-            ? 'border-brand-400 bg-brand-50'
+            ? 'border-[#A69AEF] bg-[#E9E5FF]/50'
             : file
-            ? 'border-emerald-400 bg-emerald-50'
-            : 'border-gray-300 hover:border-gray-400 bg-gray-50'
+            ? 'border-emerald-400 bg-emerald-50/50'
+            : 'border-[#E3E3EA] hover:border-[#A69AEF] bg-[#F0F0F5]/60'
         }`}
       >
         <input
@@ -60,26 +69,31 @@ export default function FileUpload({ onUpload, loading }) {
         />
         {file ? (
           <div className="flex items-center justify-center gap-3">
-            <FileText className="h-8 w-8 text-emerald-600" />
+            <FileText className="h-7 w-7 text-emerald-600" />
             <div className="text-left">
-              <p className="text-sm font-medium text-gray-900">{file.name}</p>
-              <p className="text-xs text-gray-500">{(file.size / 1024).toFixed(1)} KB</p>
+              <p className="text-sm font-semibold text-[#36364A]">{file.name}</p>
+              <p className="text-xs text-[#9292A5]">{(file.size / 1024).toFixed(1)} KB</p>
             </div>
             <button
               type="button"
-              onClick={(e) => { e.stopPropagation(); setFile(null); }}
-              className="p-1 hover:bg-gray-200 rounded transition-colors"
+              onClick={(e) => {
+                e.stopPropagation();
+                setFile(null);
+              }}
+              className="p-1 hover:bg-[#E3E3EA] rounded-lg"
             >
-              <X className="h-4 w-4 text-gray-400" />
+              <X className="h-4 w-4 text-[#9292A5]" />
             </button>
           </div>
         ) : (
           <>
-            <div className="w-12 h-12 mx-auto mb-3 bg-gray-100 rounded-xl flex items-center justify-center">
-              <Upload className="h-6 w-6 text-gray-400" />
+            <div className="w-11 h-11 mx-auto mb-3 bg-white border border-[#E3E3EA] rounded-xl flex items-center justify-center">
+              <Upload className="h-5 w-5 text-[#403F5E]" />
             </div>
-            <p className="text-sm text-gray-700">Drop a <strong>.txt</strong>, <strong>.pdf</strong>, <strong>.md</strong>, or <strong>.docx</strong> file here</p>
-            <p className="text-xs text-gray-400 mt-1">or click to browse (max 10MB)</p>
+            <p className="text-sm text-[#36364A]">
+              Drop a <strong>.pdf</strong>, <strong>.docx</strong>, <strong>.doc</strong>, <strong>.txt</strong>, or <strong>.md</strong> file
+            </p>
+            <p className="text-xs text-[#9292A5] mt-1">Server extracts text automatically (max 10 MB)</p>
           </>
         )}
       </div>
@@ -89,23 +103,50 @@ export default function FileUpload({ onUpload, loading }) {
         placeholder="Document title"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all"
+        className="w-full px-3.5 py-2.5 bg-white border border-[#E3E3EA] rounded-xl text-[#36364A] text-sm placeholder-[#9292A5] focus:outline-none focus:border-[#A69AEF]"
       />
 
-      <input
-        type="text"
-        placeholder="Commit message (optional)"
-        value={message}
-        onChange={(e) => setMessage(e.target.value)}
-        className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all"
-      />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <input
+          type="text"
+          placeholder="Description (optional)"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          className="w-full px-3.5 py-2.5 bg-white border border-[#E3E3EA] rounded-xl text-[#36364A] text-sm placeholder-[#9292A5] focus:outline-none focus:border-[#A69AEF]"
+        />
+        <input
+          type="text"
+          placeholder="Tags (comma separated)"
+          value={tags}
+          onChange={(e) => setTags(e.target.value)}
+          className="w-full px-3.5 py-2.5 bg-white border border-[#E3E3EA] rounded-xl text-[#36364A] text-sm placeholder-[#9292A5] focus:outline-none focus:border-[#A69AEF]"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <input
+          type="text"
+          placeholder="Initial commit message (optional)"
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          className="w-full px-3.5 py-2.5 bg-white border border-[#E3E3EA] rounded-xl text-[#36364A] text-sm placeholder-[#9292A5] focus:outline-none focus:border-[#A69AEF]"
+        />
+        <select
+          value={visibility}
+          onChange={(e) => setVisibility(e.target.value)}
+          className="w-full px-3.5 py-2.5 bg-white border border-[#E3E3EA] rounded-xl text-[#36364A] text-sm focus:outline-none focus:border-[#A69AEF]"
+        >
+          <option value="private">Private (ACL members)</option>
+          <option value="public">Public (Visible in Explore)</option>
+        </select>
+      </div>
 
       <button
         type="submit"
         disabled={!file || loading}
-        className="w-full py-2.5 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl transition-all active:scale-[0.98] text-sm shadow-sm shadow-brand-100"
+        className="w-full py-2.5 bg-[#403F5E] hover:bg-[#36354F] disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition-colors"
       >
-        {loading ? 'Uploading...' : 'Upload Document'}
+        {loading ? 'Extracting & Uploading...' : 'Upload & Extract Text'}
       </button>
     </form>
   );
