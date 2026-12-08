@@ -3,6 +3,7 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import { DocumentProvider } from './context/DocumentContext';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
@@ -31,28 +32,47 @@ function AdminRoute({ children }) {
   return children;
 }
 
+function ThemedToaster() {
+  const { isDark } = useTheme();
+  return (
+    <Toaster
+      position="top-right"
+      toastOptions={{
+        duration: 3000,
+        style: isDark
+          ? {
+              background: '#1B1B27',
+              color: '#ECECF4',
+              border: '1px solid #2E2E42',
+              fontSize: '13px',
+              fontWeight: '500',
+              boxShadow: '0 4px 14px rgba(0, 0, 0, 0.45)',
+              borderRadius: '12px',
+              padding: '10px 14px',
+            }
+          : {
+              background: '#FFFFFF',
+              color: '#36364A',
+              border: '1px solid #E3E3EA',
+              fontSize: '13px',
+              fontWeight: '500',
+              boxShadow: '0 4px 12px rgba(54, 54, 74, 0.08)',
+              borderRadius: '12px',
+              padding: '10px 14px',
+            },
+      }}
+    />
+  );
+}
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <SocketProvider>
-          <DocumentProvider>
-            <Toaster
-              position="top-right"
-              toastOptions={{
-                duration: 3000,
-                style: {
-                  background: '#FFFFFF',
-                  color: '#36364A',
-                  border: '1px solid #E3E3EA',
-                  fontSize: '13px',
-                  fontWeight: '500',
-                  boxShadow: '0 4px 12px rgba(54, 54, 74, 0.08)',
-                  borderRadius: '12px',
-                  padding: '10px 14px',
-                },
-              }}
-            />
+    <ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <SocketProvider>
+            <DocumentProvider>
+              <ThemedToaster />
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
@@ -90,5 +110,6 @@ export default function App() {
         </SocketProvider>
       </AuthProvider>
     </BrowserRouter>
+  </ThemeProvider>
   );
 }

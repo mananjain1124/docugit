@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { GitBranch, Eye, EyeOff, ArrowRight } from 'lucide-react';
+import ThemeToggle from '../components/ThemeToggle';
 import toast from 'react-hot-toast';
 
 export default function LoginPage() {
@@ -45,7 +46,10 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F0F0F5] flex items-center justify-center p-4">
+    <div className="og-page-canvas min-h-screen bg-[#F0F0F5] flex items-center justify-center p-4 relative">
+      <div className="absolute top-4 right-4">
+        <ThemeToggle showLabel />
+      </div>
       <div className="w-full max-w-md space-y-6 animate-fade-in">
         {/* Brand Header */}
         <div className="text-center">

@@ -29,6 +29,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import NotificationsMenu from '../components/NotificationsMenu';
+import ThemeToggle from '../components/ThemeToggle';
 import { useClickOutside } from '../hooks/useClickOutside';
 
 export default function AppLayout({ children }) {
@@ -115,9 +116,9 @@ export default function AppLayout({ children }) {
   };
 
   const renderNavContent = (isMobile = false) => (
-    <div className="flex flex-col h-full bg-[#403F5E] text-white select-none">
+    <div className="og-sidebar flex flex-col h-full bg-[#403F5E] text-white select-none">
       {/* Sidebar Brand Header */}
-      <div className="h-16 px-4 bg-[#36354F] flex items-center justify-between border-b border-white/10 flex-shrink-0">
+      <div className="og-sidebar-chrome h-16 px-4 bg-[#36354F] flex items-center justify-between border-b border-white/10 flex-shrink-0">
         <Link to="/" className="flex items-center gap-2.5 min-w-0" onClick={() => setMobileOpen(false)}>
           <div className="w-8 h-8 rounded-lg bg-[#A69AEF] flex items-center justify-center flex-shrink-0">
             <GitBranch className="h-4.5 w-4.5 text-[#36354F]" />
@@ -173,8 +174,8 @@ export default function AppLayout({ children }) {
                     className={({ isActive }) =>
                       `group relative flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
                         isActive
-                          ? 'bg-[#E9E5FF] text-[#36364A] font-semibold'
-                          : 'text-white/80 hover:bg-[#36354F] hover:text-white'
+                          ? 'og-sidebar-active bg-[#E9E5FF] text-[#36364A] font-semibold'
+                          : 'og-sidebar-link text-white/80 hover:bg-[#36354F] hover:text-white'
                       } ${collapsed && !isMobile ? 'justify-center px-2' : ''}`
                     }
                   >
@@ -189,7 +190,7 @@ export default function AppLayout({ children }) {
       </nav>
 
       {/* Sidebar Footer */}
-      <div className="p-3 bg-[#36354F] border-t border-white/10 flex-shrink-0">
+      <div className="og-sidebar-chrome p-3 bg-[#36354F] border-t border-white/10 flex-shrink-0">
         {(!collapsed || isMobile) ? (
           <div className="flex items-center justify-between text-xs text-white/75 px-1">
             <span className="flex items-center gap-1.5">
@@ -210,7 +211,7 @@ export default function AppLayout({ children }) {
   );
 
   return (
-    <div className="min-h-screen bg-[#F0F0F5] flex text-[#36364A]">
+    <div className="og-page-canvas min-h-screen bg-[#F0F0F5] flex text-[#36364A]">
       {/* Desktop Sidebar */}
       <aside
         className={`hidden md:block flex-shrink-0 transition-all duration-200 sticky top-0 h-screen z-30 ${
@@ -266,6 +267,8 @@ export default function AppLayout({ children }) {
               <Wifi className="h-3 w-3" />
               {connected ? 'Live' : 'Sync'}
             </span>
+
+            <ThemeToggle />
 
             <NotificationsMenu />
 

@@ -2,6 +2,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { GitBranch, LogOut, Globe, Home, BarChart3, Wifi } from 'lucide-react';
 import NotificationsMenu from './NotificationsMenu';
+import ThemeToggle from './ThemeToggle';
 import { useSocket } from '../context/SocketContext';
 
 export default function Navbar() {
@@ -61,6 +62,7 @@ export default function Navbar() {
                 <Wifi className="h-3 w-3" />
                 {connected ? 'Live' : 'Sync'}
               </span>
+              <ThemeToggle />
               <NotificationsMenu />
 
               {/* Divider */}
