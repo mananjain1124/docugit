@@ -1,14 +1,17 @@
 require('dotenv').config();
 
+const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { connectDB } = require('./config/db');
+const { initSocket } = require('./services/socketService');
 
 const authRoutes = require('./routes/auth');
 const documentRoutes = require('./routes/documents');
 const versionRoutes = require('./routes/versions');
+const notificationRoutes = require('./routes/notifications');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -67,6 +70,7 @@ app.get('/', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/versions', versionRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // ---------- 404 Handler ----------
 app.use((req, res) => {
@@ -109,8 +113,10 @@ app.use((err, req, res, next) => {
 // ---------- Start Server ----------
 async function start() {
   await connectDB();
-  app.listen(PORT, () => {
-    console.log(`🚀 OfficeGit API running on port ${PORT}`);
+  const httpServer = http.createServer(app);
+  initSocket(httpServer, allowedOrigins);
+  httpServer.listen(PORT, () => {
+    console.log(`🚀 OfficeGit API + Socket.IO running on port ${PORT}`);
     console.log(`   Environment: ${process.env.NODE_ENV || 'development'}`);
   });
 }

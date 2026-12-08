@@ -15,13 +15,16 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showUploadModal, setShowUploadModal] = useState(false);
-  const [createForm, setCreateForm] = useState({ title: '', content: '', message: '', visibility: 'private' });
+  const [createForm, setCreateForm] = useState({ title: '', description: '', tags: '', content: '', message: '', visibility: 'private' });
   const [creating, setCreating] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [tagFilter, setTagFilter] = useState('all');
 
   useEffect(() => {
-    fetchDocuments();
-  }, [fetchDocuments]);
+    fetchDocuments({ status: statusFilter, role: roleFilter, tag: tagFilter });
+  }, [fetchDocuments, statusFilter, roleFilter, tagFilter]);
 
   const handleCreateDocument = async (e) => {
     e.preventDefault();
@@ -33,14 +36,16 @@ export default function DashboardPage() {
     try {
       await api.post('/documents', {
         title: createForm.title,
+        description: createForm.description,
+        tags: createForm.tags,
         content: createForm.content,
         message: createForm.message || 'Initial version',
         visibility: createForm.visibility,
       });
       toast.success('Document created!');
       setShowCreateModal(false);
-      setCreateForm({ title: '', content: '', message: '', visibility: 'private' });
-      fetchDocuments();
+      setCreateForm({ title: '', description: '', tags: '', content: '', message: '', visibility: 'private' });
+      fetchDocuments({ status: statusFilter, role: roleFilter, tag: tagFilter });
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to create');
     } finally {
@@ -61,9 +66,16 @@ export default function DashboardPage() {
     }
   };
 
-  const filteredDocs = documents.filter((d) =>
-    d.title.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const allTags = Array.from(new Set(documents.flatMap((d) => d.tags || []))).sort();
+
+  const filteredDocs = documents.filter((d) => {
+    const q = searchQuery.toLowerCase();
+    const matchesSearch =
+      d.title.toLowerCase().includes(q) ||
+      (d.description || '').toLowerCase().includes(q) ||
+      (d.tags || []).some((t) => t.toLowerCase().includes(q));
+    return matchesSearch;
+  });
 
   const formatDate = (dateStr) => {
     if (!dateStr) return 'N/A';
@@ -130,17 +142,59 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* ── Toolbar: Search + Actions ──────────────────────── */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search documents..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all shadow-card"
-            />
+        {/* ── Toolbar: Search, Filters & Actions ───────────────── */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-6">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Search title, tags, description..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all shadow-card"
+              />
+            </div>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-2.5 bg-white border border-gray-300 rounded-xl text-xs font-medium text-gray-700 shadow-card"
+            >
+              <option value="all">All Stages</option>
+              <option value="Draft">Draft</option>
+              <option value="Submitted">Submitted</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Revision Required">Revision Required</option>
+              <option value="Approved">Approved</option>
+              <option value="Rejected">Rejected</option>
+              <option value="Published">Published</option>
+            </select>
+
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="px-3 py-2.5 bg-white border border-gray-300 rounded-xl text-xs font-medium text-gray-700 shadow-card"
+            >
+              <option value="all">All Roles</option>
+              <option value="owner">Owner</option>
+              <option value="editor">Editor</option>
+              <option value="approver">Approver</option>
+              <option value="viewer">Viewer</option>
+            </select>
+
+            {allTags.length > 0 && (
+              <select
+                value={tagFilter}
+                onChange={(e) => setTagFilter(e.target.value)}
+                className="px-3 py-2.5 bg-white border border-gray-300 rounded-xl text-xs font-medium text-gray-700 shadow-card"
+              >
+                <option value="all">All Tags</option>
+                {allTags.map((t) => (
+                  <option key={t} value={t}>#{t}</option>
+                ))}
+              </select>
+            )}
           </div>
           <div className="flex items-center gap-3">
             <button
@@ -246,6 +300,28 @@ export default function DashboardPage() {
                   className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-all"
                   placeholder="My Document"
                 />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Description</label>
+                  <input
+                    type="text"
+                    value={createForm.description}
+                    onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+                    className="w-full px-3.5 py-2 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm"
+                    placeholder="Short overview..."
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Tags</label>
+                  <input
+                    type="text"
+                    value={createForm.tags}
+                    onChange={(e) => setCreateForm({ ...createForm, tags: e.target.value })}
+                    className="w-full px-3.5 py-2 bg-white border border-gray-300 rounded-xl text-gray-900 text-sm"
+                    placeholder="policy, spec, draft"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">Content</label>

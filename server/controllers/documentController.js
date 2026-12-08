@@ -5,16 +5,25 @@ const AccessRequest = require('../models/AccessRequest');
 const { createInitialVersion, createVersion } = require('../services/versionService');
 const { listBranches } = require('../services/branchService');
 const { logAction } = require('../services/auditService');
+const { notifyUsers } = require('../services/notificationService');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
 const WordExtractor = require('word-extractor');
+
+function normalizeTags(rawTags) {
+  if (!rawTags) return [];
+  const arr = Array.isArray(rawTags) ? rawTags : String(rawTags).split(',');
+  return Array.from(
+    new Set(arr.map((t) => t.trim().toLowerCase()).filter(Boolean))
+  ).slice(0, 15);
+}
 
 /**
  * POST /api/documents — Create a new document with initial content
  */
 exports.createDocument = async (req, res, next) => {
   try {
-    const { title, content, message, visibility } = req.body;
+    const { title, content, message, visibility, tags, description } = req.body;
 
     if (!content || content.trim().length === 0) {
       return res.status(400).json({ error: 'Cannot create a document with empty content' });
@@ -22,8 +31,18 @@ exports.createDocument = async (req, res, next) => {
 
     const doc = await Document.create({
       title,
+      description: (description || '').trim(),
+      tags: normalizeTags(tags),
       visibility: visibility || 'private',
       createdBy: req.user._id,
+      workflowStatus: 'Draft',
+      workflowHistory: [
+        {
+          status: 'Draft',
+          changedBy: req.user._id,
+          comment: 'Document created',
+        },
+      ],
       accessControl: {
         owner: req.user._id,
         editors: [],
@@ -108,8 +127,19 @@ exports.uploadDocument = async (req, res, next) => {
 
     const doc = await Document.create({
       title,
+      description: (req.body.description || '').trim(),
+      tags: normalizeTags(req.body.tags),
+      visibility: req.body.visibility === 'public' ? 'public' : 'private',
       createdBy: req.user._id,
       fileType: ext === 'pdf' ? 'pdf' : 'text',
+      workflowStatus: 'Draft',
+      workflowHistory: [
+        {
+          status: 'Draft',
+          changedBy: req.user._id,
+          comment: `Uploaded ${req.file.originalname}`,
+        },
+      ],
       accessControl: {
         owner: req.user._id,
         editors: [],
@@ -127,21 +157,47 @@ exports.uploadDocument = async (req, res, next) => {
 };
 
 /**
- * GET /api/documents/my — List user's owned and shared documents
+ * GET /api/documents/my — List user's owned and shared documents (with optional search/tag/status/role filters)
  */
 exports.listMyDocuments = async (req, res, next) => {
   try {
     const userId = req.user._id;
+    const { search, status, tag, role } = req.query;
 
-    const filter = {
-      $or: [
-        { createdBy: userId },
-        { 'accessControl.owner': userId },
-        { 'accessControl.editors': userId },
-        { 'accessControl.viewers': userId },
-        { 'accessControl.approvers': userId },
-      ],
-    };
+    let roleCondition;
+    if (role === 'owner') {
+      roleCondition = { $or: [{ createdBy: userId }, { 'accessControl.owner': userId }] };
+    } else if (role === 'editor') {
+      roleCondition = { 'accessControl.editors': userId };
+    } else if (role === 'approver') {
+      roleCondition = { 'accessControl.approvers': userId };
+    } else if (role === 'viewer') {
+      roleCondition = { 'accessControl.viewers': userId };
+    } else {
+      roleCondition = {
+        $or: [
+          { createdBy: userId },
+          { 'accessControl.owner': userId },
+          { 'accessControl.editors': userId },
+          { 'accessControl.viewers': userId },
+          { 'accessControl.approvers': userId },
+        ],
+      };
+    }
+
+    const andConditions = [roleCondition];
+    if (search && search.trim()) {
+      const regex = new RegExp(search.trim(), 'i');
+      andConditions.push({ $or: [{ title: regex }, { description: regex }, { tags: regex }] });
+    }
+    if (status && status !== 'all') {
+      andConditions.push({ workflowStatus: status });
+    }
+    if (tag && tag !== 'all') {
+      andConditions.push({ tags: tag.trim().toLowerCase() });
+    }
+
+    const filter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
 
     const documents = await Document.find(filter)
       .populate('createdBy', 'username')
@@ -163,6 +219,11 @@ exports.listMyDocuments = async (req, res, next) => {
         id: doc._id,
         _id: doc._id,
         title: doc.title,
+        description: doc.description || '',
+        tags: doc.tags || [],
+        visibility: doc.visibility,
+        workflowStatus: doc.workflowStatus || 'Draft',
+        publishedVersionId: doc.publishedVersionId || null,
         owner: doc.accessControl?.owner?.username || doc.createdBy?.username || 'Unknown',
         updatedAt: doc.updatedAt,
         accessStats: {
@@ -184,11 +245,24 @@ exports.listMyDocuments = async (req, res, next) => {
 };
 
 /**
- * GET /api/documents/public — List public documents
+ * GET /api/documents/public — List public documents (with optional search/tag/status filters)
  */
 exports.listPublicDocuments = async (req, res, next) => {
   try {
-    const documents = await Document.find({ visibility: 'public' })
+    const { search, status, tag } = req.query;
+    const filter = { visibility: 'public' };
+    if (search && search.trim()) {
+      const regex = new RegExp(search.trim(), 'i');
+      filter.$or = [{ title: regex }, { description: regex }, { tags: regex }];
+    }
+    if (status && status !== 'all') {
+      filter.workflowStatus = status;
+    }
+    if (tag && tag !== 'all') {
+      filter.tags = tag.trim().toLowerCase();
+    }
+
+    const documents = await Document.find(filter)
       .populate('createdBy', 'username')
       .populate('accessControl.owner', 'username')
       .populate('currentVersionId', 'versionNumber message author isApproved createdAt')
@@ -208,9 +282,17 @@ exports.listPublicDocuments = async (req, res, next) => {
         id: doc._id,
         _id: doc._id,
         title: doc.title,
+        description: doc.description || '',
+        tags: doc.tags || [],
+        workflowStatus: doc.workflowStatus || 'Draft',
         owner: doc.accessControl?.owner?.username || doc.createdBy?.username || 'Unknown',
         updatedAt: doc.updatedAt,
         visibility: 'public',
+        accessStats: {
+          editors: doc.accessControl?.editors?.length || 0,
+          viewers: doc.accessControl?.viewers?.length || 0,
+          approvers: doc.accessControl?.approvers?.length || 0,
+        },
         contributorsCount: uniqueAuthors.size,
         currentVersionId: doc.currentVersionId,
         createdBy: doc.createdBy,
@@ -219,6 +301,27 @@ exports.listPublicDocuments = async (req, res, next) => {
     });
 
     res.json(formattedDocs);
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * PATCH /api/documents/:id — Update document metadata (tags, description, visibility, title)
+ */
+exports.updateDocumentMetadata = async (req, res, next) => {
+  try {
+    const { title, description, tags, visibility } = req.body;
+    const doc = await Document.findById(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Document not found' });
+
+    if (typeof title === 'string' && title.trim()) doc.title = title.trim();
+    if (typeof description === 'string') doc.description = description.trim();
+    if (tags !== undefined) doc.tags = normalizeTags(tags);
+    if (visibility === 'public' || visibility === 'private') doc.visibility = visibility;
+
+    await doc.save();
+    res.json({ document: doc });
   } catch (err) {
     next(err);
   }
@@ -272,10 +375,12 @@ exports.getDocument = async (req, res, next) => {
   try {
     const doc = await Document.findById(req.params.id)
       .populate('createdBy', 'username email')
-      .populate('accessControl.owner', 'username')
-      .populate('accessControl.editors', 'username')
-      .populate('accessControl.viewers', 'username')
-      .populate('accessControl.approvers', 'username');
+      .populate('accessControl.owner', 'username email')
+      .populate('accessControl.editors', 'username email')
+      .populate('accessControl.viewers', 'username email')
+      .populate('accessControl.approvers', 'username email')
+      .populate('workflowHistory.changedBy', 'username email')
+      .populate('publishedVersionId', 'versionNumber message createdAt');
 
     if (!doc) return res.status(404).json({ error: 'Document not found' });
 
@@ -366,6 +471,19 @@ exports.updateAccess = async (req, res, next) => {
 
     await logAction(doc._id, 'ACCESS_CHANGE', req.user._id, { editors, viewers, approvers });
 
+    const assignedUsers = [...(editors || []), ...(viewers || []), ...(approvers || [])];
+    if (assignedUsers.length > 0) {
+      await notifyUsers({
+        recipientIds: assignedUsers,
+        actorId: req.user._id,
+        documentId: doc._id,
+        type: 'ACCESS_APPROVED',
+        title: `Collaborator access updated`,
+        message: `Your role was updated on "${doc.title}"`,
+        link: `/document/${doc._id}`,
+      });
+    }
+
     res.json({ document: doc });
   } catch (err) {
     next(err);
@@ -421,6 +539,16 @@ exports.requestAccess = async (req, res, next) => {
       userId: req.user._id,
       requestedRole: role
     });
+
+    await notifyUsers({
+      recipientIds: [doc.accessControl.owner],
+      actorId: req.user._id,
+      documentId: doc._id,
+      type: 'ACCESS_REQUEST',
+      title: `Access Request for "${doc.title}"`,
+      message: `${req.user.username} requested ${role} access`,
+      link: `/document/${doc._id}`,
+    });
     
     res.status(201).json({ message: 'Request sent successfully', request: reqAcc });
   } catch (err) {
@@ -474,6 +602,16 @@ exports.approveAccessRequest = async (req, res, next) => {
       await doc.save();
       await logAction(doc._id, 'ACCESS_CHANGE', req.user._id, { [roleKey]: doc.accessControl[roleKey] });
     }
+
+    await notifyUsers({
+      recipientIds: [accessReq.userId],
+      actorId: req.user._id,
+      documentId: doc._id,
+      type: 'ACCESS_APPROVED',
+      title: `Access Approved`,
+      message: `Your ${accessReq.requestedRole} request for "${doc.title}" was approved`,
+      link: `/document/${doc._id}`,
+    });
     
     res.json({ message: 'Request approved successfully', document: doc });
   } catch (err) {
@@ -496,6 +634,16 @@ exports.rejectAccessRequest = async (req, res, next) => {
     
     accessReq.status = 'rejected';
     await accessReq.save();
+
+    await notifyUsers({
+      recipientIds: [accessReq.userId],
+      actorId: req.user._id,
+      documentId: accessReq.documentId._id,
+      type: 'ACCESS_REJECTED',
+      title: `Access Request Declined`,
+      message: `Your ${accessReq.requestedRole} request for "${accessReq.documentId.title}" was rejected`,
+      link: `/document/${accessReq.documentId._id}`,
+    });
     
     res.json({ message: 'Request rejected' });
   } catch (err) {

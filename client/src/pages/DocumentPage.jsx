@@ -9,10 +9,16 @@ import api from '../services/api';
 import toast from 'react-hot-toast';
 import {
   ArrowLeft, Save, RotateCcw, CheckCircle, GitCompare, History,
-  FileText, Shield, Edit3, Eye, X, ChevronRight, User as OwnerIcon, Edit2, ShieldCheck, Users, GitBranch
+  FileText, Shield, Edit3, Eye, X, ChevronRight, User as OwnerIcon, Edit2, ShieldCheck, Users, GitBranch,
+  GitPullRequest, MessageSquare, Settings
 } from 'lucide-react';
 import BranchDropdown from '../components/BranchDropdown';
 import NewBranchModal from '../components/NewBranchModal';
+import MergeRequestPanel from '../components/MergeRequestPanel';
+import WorkflowBanner from '../components/WorkflowBanner';
+import CommentsPanel from '../components/CommentsPanel';
+import AccessControlModal from '../components/AccessControlModal';
+import { useSocket } from '../context/SocketContext';
 
 export default function DocumentPage() {
   const { id } = useParams();
@@ -52,6 +58,16 @@ export default function DocumentPage() {
   const [showBranchModal, setShowBranchModal] = useState(false);
   const [creatingBranch, setCreatingBranch] = useState(false);
   const [branchFilter, setBranchFilter] = useState('all');
+  const [showAccessModal, setShowAccessModal] = useState(false);
+
+  const {
+    socket,
+    presenceByDoc,
+    joinDocumentRoom,
+    leaveDocumentRoom,
+    updateBranchPresence,
+  } = useSocket();
+  const activeCollaborators = presenceByDoc[id] || [];
 
   // Load document and versions, set initial displayed version to the latest
   const loadDocument = useCallback(async () => {
@@ -84,6 +100,30 @@ export default function DocumentPage() {
   useEffect(() => {
     loadDocument();
   }, [loadDocument]);
+
+  useEffect(() => {
+    joinDocumentRoom(id, currentBranch);
+    return () => leaveDocumentRoom(id);
+  }, [id, joinDocumentRoom, leaveDocumentRoom]);
+
+  useEffect(() => {
+    updateBranchPresence(id, currentBranch);
+  }, [id, currentBranch, updateBranchPresence]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onDocRefresh = ({ documentId: dId }) => {
+      if (dId === id) {
+        loadDocument();
+      }
+    };
+    socket.on('doc:version-created', onDocRefresh);
+    socket.on('doc:workflow-updated', onDocRefresh);
+    return () => {
+      socket.off('doc:version-created', onDocRefresh);
+      socket.off('doc:workflow-updated', onDocRefresh);
+    };
+  }, [socket, id, loadDocument]);
 
   const handleSwitchBranch = async (branchName) => {
     try {
@@ -284,6 +324,14 @@ export default function DocumentPage() {
       ROLLBACK: 'text-amber-700 bg-amber-50 border border-amber-200',
       APPROVE: 'text-purple-700 bg-purple-50 border border-purple-200',
       ACCESS_CHANGE: 'text-cyan-700 bg-cyan-50 border border-cyan-200',
+      BRANCH_CREATE: 'text-indigo-700 bg-indigo-50 border border-indigo-200',
+      BRANCH_DELETE: 'text-rose-700 bg-rose-50 border border-rose-200',
+      MR_CREATE: 'text-sky-700 bg-sky-50 border border-sky-200',
+      MR_REVIEW: 'text-violet-700 bg-violet-50 border border-violet-200',
+      MR_MERGE: 'text-emerald-700 bg-emerald-50 border border-emerald-200',
+      MR_CLOSE: 'text-gray-700 bg-gray-100 border border-gray-200',
+      WORKFLOW_TRANSITION: 'text-fuchsia-700 bg-fuchsia-50 border border-fuchsia-200',
+      COMMENT_CREATE: 'text-teal-700 bg-teal-50 border border-teal-200',
     };
     return map[action] || 'text-gray-600 bg-gray-50 border border-gray-200';
   };
@@ -368,6 +416,30 @@ export default function DocumentPage() {
 
             {/* Action Buttons — all operate on the DISPLAYED (selected) version */}
             <div className="flex items-center gap-2 flex-wrap">
+              {/* Live Presence Collaborators */}
+              {activeCollaborators.length > 0 && (
+                <div
+                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-xl"
+                  title={`Active viewers: ${activeCollaborators.map((u) => `${u.username} (${u.activeBranch})`).join(', ')}`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="text-[11px] font-semibold text-emerald-700">
+                    {activeCollaborators.length} online
+                  </span>
+                </div>
+              )}
+
+              {/* Owner: Manage Access & Tags */}
+              {isOwner && (
+                <button
+                  onClick={() => setShowAccessModal(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-sm font-medium rounded-xl transition-all shadow-sm"
+                  title="Manage Collaborators, Tags & Visibility"
+                >
+                  <Settings className="h-4 w-4 text-gray-500" />
+                  <span className="hidden md:inline">Access & Tags</span>
+                </button>
+              )}
 
               {/* Request Access — for public viewers */}
               {isPublicViewer && (
@@ -497,8 +569,11 @@ export default function DocumentPage() {
           {/* ── MAIN PANEL ──────────────────────────────────────── */}
           <div className="flex-1 min-w-0">
 
+            {/* Approval Lifecycle Banner */}
+            <WorkflowBanner documentId={id} onTransitioned={loadDocument} />
+
             {/* Tab Switcher */}
-            <div className="flex items-center gap-0.5 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
+            <div className="flex items-center gap-0.5 mb-4 bg-gray-100 p-1 rounded-xl w-fit flex-wrap">
               <button
                 onClick={() => setActiveTab('content')}
                 className={`flex items-center gap-2 px-4 py-2 text-sm rounded-lg transition-all font-medium ${
@@ -507,6 +582,24 @@ export default function DocumentPage() {
               >
                 <FileText className="h-4 w-4" />
                 Content
+              </button>
+              <button
+                onClick={() => setActiveTab('merge-requests')}
+                className={`flex items-center gap-2 px-4 py-2 text-sm rounded-lg transition-all font-medium ${
+                  activeTab === 'merge-requests' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <GitPullRequest className="h-4 w-4" />
+                Merge Requests
+              </button>
+              <button
+                onClick={() => setActiveTab('comments')}
+                className={`flex items-center gap-2 px-4 py-2 text-sm rounded-lg transition-all font-medium ${
+                  activeTab === 'comments' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <MessageSquare className="h-4 w-4" />
+                Comments
               </button>
               <button
                 onClick={() => setActiveTab('audit')}
@@ -563,7 +656,18 @@ export default function DocumentPage() {
                       placeholder="Enter document content..."
                       autoFocus
                     />
-                  ) : (
+                  ) : activeTab === 'merge-requests' ? (
+              <MergeRequestPanel
+                documentId={id}
+                branches={branches}
+                currentBranch={currentBranch}
+                isEditor={isEditor}
+                isApprover={isApprover}
+                onMerged={loadDocument}
+              />
+            ) : activeTab === 'comments' ? (
+              <CommentsPanel documentId={id} displayedVersion={displayedVersion} />
+            ) : (
                     <pre className="p-5 text-sm text-gray-700 font-mono whitespace-pre-wrap break-words min-h-[520px] leading-relaxed">
                       {editContent || 'No content.'}
                     </pre>
@@ -611,6 +715,17 @@ export default function DocumentPage() {
                   </div>
                 )}
               </div>
+            ) : activeTab === 'merge-requests' ? (
+              <MergeRequestPanel
+                documentId={id}
+                branches={branches}
+                currentBranch={currentBranch}
+                isEditor={isEditor}
+                isApprover={isApprover}
+                onMerged={loadDocument}
+              />
+            ) : activeTab === 'comments' ? (
+              <CommentsPanel documentId={id} displayedVersion={displayedVersion} />
             ) : (
               /* Audit Log Tab */
               <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-card">
@@ -629,7 +744,18 @@ export default function DocumentPage() {
                   </div>
                 ) : auditLogs.length === 0 ? (
                   <div className="text-center py-10 text-gray-400 text-sm">No audit entries yet.</div>
-                ) : (
+                ) : activeTab === 'merge-requests' ? (
+              <MergeRequestPanel
+                documentId={id}
+                branches={branches}
+                currentBranch={currentBranch}
+                isEditor={isEditor}
+                isApprover={isApprover}
+                onMerged={loadDocument}
+              />
+            ) : activeTab === 'comments' ? (
+              <CommentsPanel documentId={id} displayedVersion={displayedVersion} />
+            ) : (
                   <div className="divide-y divide-gray-100">
                     {auditLogs.map((log) => (
                       <div key={log._id} className="flex items-start gap-4 px-4 py-3.5 hover:bg-gray-50/50 transition-colors">
@@ -641,10 +767,18 @@ export default function DocumentPage() {
                             <span className="font-medium text-gray-900">{log.performedBy?.username || 'System'}</span>
                             {' '}·{' '}
                             {log.action === 'CREATE' && 'Created document'}
-                            {log.action === 'EDIT' && `Committed new version`}
-                            {log.action === 'ROLLBACK' && `Rolled back`}
-                            {log.action === 'APPROVE' && `Approved version`}
+                            {log.action === 'EDIT' && 'Committed new version'}
+                            {log.action === 'ROLLBACK' && 'Rolled back'}
+                            {log.action === 'APPROVE' && 'Approved version'}
                             {log.action === 'ACCESS_CHANGE' && 'Changed access control'}
+                            {log.action === 'BRANCH_CREATE' && `Created branch "${log.metadata?.branchName}"`}
+                            {log.action === 'BRANCH_DELETE' && `Deleted branch "${log.metadata?.branchName}"`}
+                            {log.action === 'MR_CREATE' && `Opened Merge Request #${log.metadata?.mrNumber} (${log.metadata?.sourceBranch} → ${log.metadata?.targetBranch})`}
+                            {log.action === 'MR_REVIEW' && `Reviewed MR #${log.metadata?.mrNumber} (${log.metadata?.decision})`}
+                            {log.action === 'MR_MERGE' && `Merged MR #${log.metadata?.mrNumber} (${log.metadata?.sourceBranch} → ${log.metadata?.targetBranch})`}
+                            {log.action === 'MR_CLOSE' && `Closed MR #${log.metadata?.mrNumber}`}
+                            {log.action === 'WORKFLOW_TRANSITION' && `Moved workflow from ${log.metadata?.fromStatus} to ${log.metadata?.toStatus}`}
+                            {log.action === 'COMMENT_CREATE' && 'Posted a review comment'}
                             {log.metadata?.versionNumber && (
                               <span className="text-brand-600 ml-1 font-medium">v{log.metadata.versionNumber}</span>
                             )}
@@ -680,6 +814,15 @@ export default function DocumentPage() {
         baseVersionNumber={displayedVersion?.versionNumber || 1}
         loading={creatingBranch}
       />
+
+      {/* Access Control & Settings Modal */}
+      {showAccessModal && (
+        <AccessControlModal
+          document={currentDocument}
+          onClose={() => setShowAccessModal(false)}
+          onUpdated={loadDocument}
+        />
+      )}
     </div>
   );
 }

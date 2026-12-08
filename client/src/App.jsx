@@ -2,18 +2,21 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
 import { DocumentProvider } from './context/DocumentContext';
+import { SocketProvider } from './context/SocketContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import DocumentPage from './pages/DocumentPage';
 import DiffPage from './pages/DiffPage';
 import ExplorePage from './pages/ExplorePage';
+import AnalyticsPage from './pages/AnalyticsPage';
 
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <DocumentProvider>
+        <SocketProvider>
+          <DocumentProvider>
           <Toaster
             position="top-right"
             toastOptions={{
@@ -46,6 +49,7 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
             <Route path="/explore" element={<ProtectedRoute><ExplorePage /></ProtectedRoute>} />
+            <Route path="/analytics" element={<ProtectedRoute><AnalyticsPage /></ProtectedRoute>} />
             <Route
               path="/document/:id"
               element={
@@ -64,7 +68,8 @@ export default function App() {
             />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </DocumentProvider>
+          </DocumentProvider>
+        </SocketProvider>
       </AuthProvider>
     </BrowserRouter>
   );

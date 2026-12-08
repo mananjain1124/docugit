@@ -199,28 +199,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     emptyEl.classList.add('hidden');
 
     try {
-      const data = await apiGet('/documents?limit=50', token);
-      const docs = data.documents || [];
+      const docs = await apiGet('/documents/my', token);
+      const docList = Array.isArray(docs) ? docs : docs.documents || [];
 
-      // Update badge
-      chrome.runtime.sendMessage({ type: 'UPDATE_BADGE', count: docs.length });
+      // Update extension badge with unread notifications count (fallback to doc count)
+      try {
+        const notifData = await apiGet('/notifications', token);
+        const unread = notifData?.unreadCount || 0;
+        chrome.runtime.sendMessage({ type: 'UPDATE_BADGE', count: unread > 0 ? unread : docList.length });
+      } catch {
+        chrome.runtime.sendMessage({ type: 'UPDATE_BADGE', count: docList.length });
+      }
 
-      if (docs.length === 0) {
+      if (docList.length === 0) {
         listEl.innerHTML = '';
         emptyEl.classList.remove('hidden');
       } else {
         emptyEl.classList.add('hidden');
-        listEl.innerHTML = docs
+        listEl.innerHTML = docList
           .map((doc) => {
             const ver = doc.currentVersionId;
             const vNum = ver?.versionNumber || 1;
-            const approved = ver?.isApproved;
+            const stage = doc.workflowStatus || (ver?.isApproved ? 'Approved' : 'Draft');
             const date = new Date(doc.updatedAt).toLocaleDateString('en-IN', {
               day: 'numeric',
               month: 'short',
             });
-            const badgeClass = approved ? 'badge-approved' : 'badge-pending';
-            const badgeText = approved ? '✓ Approved' : 'Pending';
+            const badgeClass =
+              stage === 'Approved' || stage === 'Published' ? 'badge-approved' : 'badge-pending';
 
             return `
               <div class="doc-card" data-id="${doc._id}">
@@ -233,7 +239,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <span>v${vNum}</span>
                     <span>•</span>
                     <span>${date}</span>
-                    <span class="version-badge ${badgeClass}">${badgeText}</span>
+                    <span class="version-badge ${badgeClass}">${stage}</span>
                   </div>
                 </div>
                 <button class="doc-open" title="Open in OfficeGit" data-id="${doc._id}">
@@ -244,24 +250,25 @@ document.addEventListener('DOMContentLoaded', async () => {
           })
           .join('');
 
-        // Open in main app
+        // Open in main app (respecting configured frontend URL)
+        const { officegit_frontend_url } = await chrome.storage.local.get(['officegit_frontend_url']);
         listEl.querySelectorAll('.doc-open').forEach((btn) => {
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const docId = btn.dataset.id;
-            // Try production URL first, fallback to localhost
             const baseUrl =
-              API_URL.includes('localhost')
+              officegit_frontend_url ||
+              (API_URL.includes('localhost')
                 ? 'http://localhost:5173'
-                : 'https://document-management-system-nine-beryl.vercel.app';
-            chrome.tabs.create({ url: `${baseUrl}/documents/${docId}` });
+                : 'https://document-management-system-nine-beryl.vercel.app');
+            chrome.tabs.create({ url: `${baseUrl}/document/${docId}` });
           });
         });
       }
 
       // Populate version-doc select
       docSelect.innerHTML = '<option value="">— Choose a document —</option>';
-      docs.forEach((doc) => {
+      docList.forEach((doc) => {
         const opt = document.createElement('option');
         opt.value = doc._id;
         opt.textContent = doc.title;

@@ -10,7 +10,21 @@ const auditLogSchema = new mongoose.Schema(
     },
     action: {
       type: String,
-      enum: ['CREATE', 'EDIT', 'ROLLBACK', 'APPROVE', 'ACCESS_CHANGE', 'BRANCH_CREATE', 'BRANCH_DELETE'],
+      enum: [
+        'CREATE',
+        'EDIT',
+        'ROLLBACK',
+        'APPROVE',
+        'ACCESS_CHANGE',
+        'BRANCH_CREATE',
+        'BRANCH_DELETE',
+        'MR_CREATE',
+        'MR_REVIEW',
+        'MR_MERGE',
+        'MR_CLOSE',
+        'WORKFLOW_TRANSITION',
+        'COMMENT_CREATE',
+      ],
       required: true,
     },
     performedBy: {

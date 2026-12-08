@@ -13,10 +13,16 @@ export function DocumentProvider({ children }) {
   const [currentBranch, setCurrentBranch] = useState('main');
   const [loading, setLoading] = useState(false);
 
-  const fetchMyDocuments = useCallback(async () => {
+  const fetchMyDocuments = useCallback(async (filters = {}) => {
     setLoading(true);
     try {
-      const res = await api.get('/documents/my');
+      const params = new URLSearchParams();
+      if (filters.search) params.set('search', filters.search);
+      if (filters.status && filters.status !== 'all') params.set('status', filters.status);
+      if (filters.tag && filters.tag !== 'all') params.set('tag', filters.tag);
+      if (filters.role && filters.role !== 'all') params.set('role', filters.role);
+      const qs = params.toString();
+      const res = await api.get(`/documents/my${qs ? `?${qs}` : ''}`);
       setMyDocuments(res.data);
     } catch (err) {
       console.error('Failed to fetch my documents:', err);

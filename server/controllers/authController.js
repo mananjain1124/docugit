@@ -73,3 +73,27 @@ exports.getMe = async (req, res) => {
     },
   });
 };
+
+exports.searchUsers = async (req, res, next) => {
+  try {
+    const q = (req.query.q || '').trim();
+    const filter = q
+      ? {
+          $or: [
+            { username: { $regex: q, $options: 'i' } },
+            { email: { $regex: q, $options: 'i' } },
+          ],
+        }
+      : {};
+
+    const users = await User.find(filter)
+      .select('_id username email role')
+      .limit(20)
+      .sort({ username: 1 })
+      .lean();
+
+    res.json(users);
+  } catch (err) {
+    next(err);
+  }
+};

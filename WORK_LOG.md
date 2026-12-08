@@ -1,14 +1,10 @@
-# OfficeGit: Official Work & Implementation Log
 
-This document records every modification, milestone progress, test verification, and architectural decision made during the project. It serves as the official project tracking record for Lakshya Jain and Manan Jain.
-
----
 
 ## Log Entries
 
 ### [2026-11-23] Entry 01: Initial Codebase Audit & Architectural Master Plan
 - **Author:** Senior Architect & Engineering Mentor (Antigravity)
-- **Contributors:** Lakshya Jain (Backend Lead), Manan Jain (Frontend Lead)
+
 - **Tasks Completed:**
   1. Conducted complete audit of root, `server/`, `client/`, and `extension/` files.
   2. Verified existing features: Auth, Text extraction (.pdf, .docx, .doc, .txt, .md), Versioning, Diff, Rollback, Access Requests, and Audit logging.
@@ -37,7 +33,7 @@ This document records every modification, milestone progress, test verification,
 ---
 
 ### [2026-11-23] Entry 03: Security & Access Control (RBAC) Hardening (Milestones 1.2 & 1.3)
-- **Author:** Lakshya Jain (Backend), Manan Jain (Frontend), Engineering Mentor
+
 - **Files Modified:**
   - `server/middlewares/auth.js`:
     - Implemented `hasUserAccess(doc, user, accessLevel)` helper to enforce that global user roles do NOT bypass document-level ACLs.
@@ -67,7 +63,7 @@ This document records every modification, milestone progress, test verification,
 ---
 
 ### [2026-11-23] Entry 04: MongoDB Atlas Live Connection & Database Seeding
-- **Author:** Lakshya Jain, Manan Jain, Engineering Mentor
+- 
 - **Tasks Completed:**
   1. Whitelisted `0.0.0.0/0` (Allow Access From Anywhere) in MongoDB Atlas Network Access.
   2. Verified live connection handshake to `mananjain24.0xllmhz.mongodb.net/officegit` (Latency: ~1028ms).
@@ -85,7 +81,7 @@ This document records every modification, milestone progress, test verification,
 ---
 
 ### [2026-11-23] Entry 05: Phase 2 – Milestone 2.1: Git Branching Engine Implementation
-- **Author:** Lakshya Jain (Backend/DB Lead), Manan Jain (Frontend/UI Lead), Engineering Mentor
+
 - **Tasks Completed:**
   1. **Branch Schema Architecture:**
      - Created `server/models/Branch.js` with `name`, `documentId`, `baseVersionId`, `headVersionId`, `createdBy`, `isDefault`.
@@ -130,8 +126,7 @@ This document records every modification, milestone progress, test verification,
 
 ---
 
-### [2026-11-23] Entry 06: Local Git Repository Initialization & Initial Commit
-- **Author:** Manan Jain, Lakshya Jain, Engineering Mentor
+### [2026-11-23] Entry 06: Local Git Repository Initialization & Initial Commit 
 - **Tasks Completed:**
   1. Initialized local Git repository on `main` branch (`git init -b main`).
   2. Verified `.gitignore` rules:
@@ -141,4 +136,39 @@ This document records every modification, milestone progress, test verification,
      - 83 files, 18,125 insertions.
      - Staged clean source tree, master implementation plan, work log, test suites, and models.
   4. Prepared repository for remote linking (`git remote add origin <url>`).
-- **Status:** Complete (Ready to push to GitHub remote).
+- **Status:** Complete (Pushed to `https://github.com/mananjain1124/docugit.git`).
+
+---
+
+### [2026-12-05] Entry 07: Full Phase 2, Phase 3 & Phase 4 Completion (M1.5, M2.2–M2.4, M3.1–M3.3, M4.1–M4.3)
+- **Author:** Lakshya Jain (Backend/DB/Security), Manan Jain (Frontend/UI/Integration), Engineering Mentor
+- **Tasks Completed:**
+  1. **M2.2 & M2.3 – Merge Requests & 3-Way Text Merge Engine:**
+     - Built `server/utils/mergeEngine.js` with line-based LCA 3-way merge (`threeWayMerge`) and unresolved conflict-marker validation (`hasConflictMarkers`).
+     - Created `server/models/MergeRequest.js`, `server/services/mergeRequestService.js`, and `server/controllers/mergeRequestController.js`.
+     - Added Merge Request routes (`/merge-requests`, `/review`, `/merge`, `/close`) and updated `Version` schema with `mergeMetadata` dual-parent provenance.
+     - Built `client/src/components/MergeRequestPanel.jsx` featuring MR creation, diff preview, interactive per-conflict quick choices (`Accept Incoming` / `Accept Current` / `Accept Both`), and live Conflict Resolution Editor.
+  2. **M2.4 – Formal Multi-Stage Approval Lifecycle & Comments:**
+     - Updated `server/models/Document.js` with `workflowStatus`, `workflowHistory`, `publishedVersionId`, `publishedAt`, `tags`, and `description`.
+     - Built `server/services/workflowService.js` & `server/controllers/workflowController.js` enforcing role-guarded transitions (`Draft -> Submitted -> Under Review -> Approved / Rejected / Revision Required -> Published`).
+     - Created `server/models/Comment.js` & `server/controllers/commentController.js` for inline line-referenced and general review discussions.
+     - Built `client/src/components/WorkflowBanner.jsx` and `client/src/components/CommentsPanel.jsx`.
+  3. **M3.1 – Socket.IO Real-Time Notifications & Live Presence:**
+     - Installed `socket.io` (server) and `socket.io-client` (client).
+     - Created `server/models/Notification.js`, `server/services/socketService.js`, `server/services/notificationService.js`, `server/controllers/notificationController.js`, and `server/routes/notifications.js`.
+     - Configured `http.createServer` + JWT-authenticated Socket.IO in `server/server.js`.
+     - Built `client/src/context/SocketContext.jsx` and upgraded `client/src/components/NotificationsMenu.jsx` with live Activity & Access Request tabs plus live document presence indicators.
+  4. **M3.2 – Workspace Analytics Dashboard, Search Filters & Owner ACL Manager:**
+     - Created `server/controllers/analyticsController.js` (`GET /api/documents/analytics`) and `GET /api/auth/users`.
+     - Enhanced `listMyDocuments` / `listPublicDocuments` with `?search=`, `?status=`, `?tag=`, `?role=` filtering and `PATCH /api/documents/:id` metadata updates.
+     - Built `client/src/pages/AnalyticsPage.jsx`, `client/src/components/AccessControlModal.jsx`, and upgraded `DashboardPage.jsx`, `DocumentCard.jsx`, `Navbar.jsx`, and `DocumentPage.jsx`.
+  5. **M3.3 & M4.1 – Chrome Extension Polish & Docker Containerization:**
+     - Fixed `/documents/my` & `/document/:id` routing in `extension/popup.js` and added `chrome.alarms` badge sync in `extension/background.js`.
+     - Added `server/Dockerfile`, `client/Dockerfile`, `client/nginx.conf`, `.dockerignore` files, and root `docker-compose.yml`.
+  6. **M1.5, M4.2 & M4.3 – Automated Tests & Comprehensive Report Documentation:**
+     - Created `server/tests/mergeRequest.test.js` covering 3-way merge unit tests, conflict resolution, MR workflow, 7-stage lifecycle, comments, notifications, filtering, and analytics.
+     - Authored `PROJECT_REPORT_AND_FEATURES_GUIDE.md` explaining architecture, schemas, Mermaid diagrams, every feature, APIs, setup, and viva guide.
+- **Verification Results:**
+  - `npm --prefix server test`: **3 test suites passed, 34 passed, 34 total (10.527s)**.
+  - `npm --prefix client run build`: **0 errors, built in 1.05s (`1664` modules)**.
+- **Status:** Complete.

@@ -33,6 +33,11 @@ export default function DocumentCard({ doc, isExplore }) {
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0 text-right">
+          {doc.workflowStatus && (
+            <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 text-[10px] font-semibold rounded-md border border-indigo-200">
+              {doc.workflowStatus}
+            </span>
+          )}
           {isExplore && doc.visibility === 'public' && (
             <span className="flex items-center gap-1 px-2 py-1 bg-blue-50 text-blue-700 text-[11px] font-medium rounded-md border border-blue-200">
               <Globe className="h-3 w-3" />
@@ -45,6 +50,16 @@ export default function DocumentCard({ doc, isExplore }) {
           </span>
         </div>
       </div>
+
+      {doc.tags?.length > 0 && (
+        <div className="flex flex-wrap gap-1 mb-3">
+          {doc.tags.slice(0, 3).map((tag) => (
+            <span key={tag} className="px-2 py-0.5 bg-gray-100 text-gray-600 text-[10px] font-medium rounded-md">
+              #{tag}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="mt-auto">
         <div className="flex items-center gap-4 text-xs font-medium text-gray-500 bg-gray-50/50 p-2.5 rounded-xl border border-gray-100">

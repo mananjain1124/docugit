@@ -56,6 +56,22 @@ const validateDiffQuery = [
   handleValidation,
 ];
 
+const validateCreateMergeRequest = [
+  body('title').trim().notEmpty().isLength({ max: 200 }).withMessage('MR title is required (max 200 chars)'),
+  body('sourceBranch').trim().notEmpty().withMessage('Source branch is required'),
+  body('targetBranch').optional().trim(),
+  body('description').optional().trim().isLength({ max: 2000 }),
+  handleValidation,
+];
+
+const validateReviewMergeRequest = [
+  body('decision')
+    .isIn(['approved', 'changes_requested', 'commented'])
+    .withMessage('Decision must be approved, changes_requested, or commented'),
+  body('comment').optional().trim().isLength({ max: 2000 }),
+  handleValidation,
+];
+
 // File upload config
 const storage = multer.memoryStorage();
 const ALLOWED_EXTENSIONS = ['.txt', '.pdf', '.doc', '.docx', '.md'];
@@ -78,5 +94,7 @@ module.exports = {
   validateCreateDocument,
   validateCreateVersion,
   validateDiffQuery,
+  validateCreateMergeRequest,
+  validateReviewMergeRequest,
   upload,
 };

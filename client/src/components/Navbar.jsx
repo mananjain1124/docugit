@@ -1,10 +1,12 @@
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { GitBranch, LogOut, User, Search, Globe, Home } from 'lucide-react';
+import { GitBranch, LogOut, Globe, Home, BarChart3, Wifi } from 'lucide-react';
 import NotificationsMenu from './NotificationsMenu';
+import { useSocket } from '../context/SocketContext';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
+  const { connected } = useSocket();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -38,12 +40,27 @@ export default function Navbar() {
                   <Globe className="h-4 w-4" />
                   Explore
                 </Link>
+                <Link to="/analytics" className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${location.pathname === '/analytics' ? 'bg-brand-50 text-brand-700' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'}`}>
+                  <BarChart3 className="h-4 w-4" />
+                  Analytics
+                </Link>
               </div>
             )}
           </div>
 
           {user && (
             <div className="flex items-center gap-3">
+              <span
+                title={connected ? 'Real-time Socket.IO connected' : 'Connecting real-time channel'}
+                className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-medium border ${
+                  connected
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-gray-50 text-gray-400 border-gray-200'
+                }`}
+              >
+                <Wifi className="h-3 w-3" />
+                {connected ? 'Live' : 'Sync'}
+              </span>
               <NotificationsMenu />
 
               {/* Divider */}

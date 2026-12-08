@@ -3,6 +3,8 @@ const Version = require('../models/Version');
 const Branch = require('../models/Branch');
 const { ensureDefaultBranch } = require('./branchService');
 const { logAction } = require('./auditService');
+const { getDocumentStakeholders, notifyUsers } = require('./notificationService');
+const { emitToDocument } = require('./socketService');
 
 /**
  * Create the initial version when a document is first created
@@ -104,6 +106,24 @@ async function createVersion(documentId, content, authorId, message, branchName 
     message,
   });
 
+  emitToDocument(documentId, 'doc:version-created', {
+    documentId,
+    versionId: version._id,
+    versionNumber: nextNumber,
+    branchName: cleanBranch,
+  });
+
+  const { userIds } = await getDocumentStakeholders(documentId);
+  await notifyUsers({
+    recipientIds: userIds,
+    actorId: authorId,
+    documentId,
+    type: 'VERSION_CREATED',
+    title: `New version v${nextNumber} (${cleanBranch})`,
+    message: `"${doc.title}": ${message}`,
+    link: `/document/${documentId}`,
+  });
+
   return version;
 }
 
@@ -169,6 +189,25 @@ async function approveVersion(versionId, userId) {
     versionNumber: version.versionNumber,
     branchName: version.branchName,
   });
+
+  emitToDocument(version.documentId, 'doc:version-approved', {
+    documentId: version.documentId,
+    versionId: version._id,
+    versionNumber: version.versionNumber,
+  });
+
+  const { doc, userIds } = await getDocumentStakeholders(version.documentId);
+  if (doc) {
+    await notifyUsers({
+      recipientIds: [version.author, ...userIds],
+      actorId: userId,
+      documentId: version.documentId,
+      type: 'VERSION_APPROVED',
+      title: `Version v${version.versionNumber} Approved`,
+      message: `"${doc.title}" v${version.versionNumber} has been approved`,
+      link: `/document/${version.documentId}`,
+    });
+  }
 
   return version;
 }

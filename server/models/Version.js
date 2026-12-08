@@ -42,6 +42,31 @@ const versionSchema = new mongoose.Schema(
       default: 'main',
       trim: true,
     },
+    mergeMetadata: {
+      mergeRequestId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'MergeRequest',
+        default: null,
+      },
+      sourceBranch: {
+        type: String,
+        default: null,
+      },
+      targetBranch: {
+        type: String,
+        default: null,
+      },
+      mergedFromVersionId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Version',
+        default: null,
+      },
+      secondParentVersionId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Version',
+        default: null,
+      },
+    },
   },
   { timestamps: true }
 );

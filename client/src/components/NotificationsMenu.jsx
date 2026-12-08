@@ -1,10 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
-import { Bell, Check, X, ShieldAlert } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Bell, Check, X, ShieldAlert, CheckCheck, Sparkles } from 'lucide-react';
+import { useSocket } from '../context/SocketContext';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 
 export default function NotificationsMenu() {
+  const navigate = useNavigate();
+  const { notifications, unreadCount, fetchNotifications, markAsRead, markAllAsRead } = useSocket();
   const [isOpen, setIsOpen] = useState(false);
+  const [tab, setTab] = useState('activity'); // 'activity' | 'requests'
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(false);
   const menuRef = useRef(null);
@@ -12,7 +17,7 @@ export default function NotificationsMenu() {
   const fetchRequests = async () => {
     try {
       const res = await api.get('/documents/access-requests/pending');
-      setRequests(res.data);
+      setRequests(res.data || []);
     } catch (err) {
       console.error('Failed to fetch requests', err);
     }
@@ -21,15 +26,13 @@ export default function NotificationsMenu() {
   useEffect(() => {
     if (isOpen) {
       fetchRequests();
+      fetchNotifications();
     }
-  }, [isOpen]);
+  }, [isOpen, fetchNotifications]);
 
   useEffect(() => {
-    // Initial fetch to get the count
     fetchRequests();
-    
-    // Polling interval could be added here
-    const interval = setInterval(fetchRequests, 60000); // 1 minute
+    const interval = setInterval(fetchRequests, 60000);
     return () => clearInterval(interval);
   }, []);
 
@@ -53,13 +56,24 @@ export default function NotificationsMenu() {
         await api.post(`/documents/access-requests/${requestId}/reject`);
         toast.success('Access request rejected');
       }
-      // Remove from list
-      setRequests(prev => prev.filter(r => r._id !== requestId));
+      setRequests((prev) => prev.filter((r) => r._id !== requestId));
     } catch (err) {
       toast.error(err.response?.data?.error || 'Action failed');
     } finally {
       setLoading(false);
     }
+  };
+
+  const totalBadge = unreadCount + requests.length;
+
+  const formatTime = (dateStr) => {
+    if (!dateStr) return '';
+    return new Date(dateStr).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   };
 
   return (
@@ -72,37 +86,95 @@ export default function NotificationsMenu() {
         title="Notifications"
       >
         <Bell className="h-5 w-5" />
-        {requests.length > 0 && (
-          <span className="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
-            <span className="animate-ping border-2 border-white absolute inline-flex h-full w-full rounded-full bg-brand-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand-500 border-2 border-white"></span>
+        {totalBadge > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-brand-600 text-white text-[10px] font-bold border-2 border-white">
+            {totalBadge > 9 ? '9+' : totalBadge}
           </span>
         )}
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 bg-white border border-gray-200 rounded-2xl shadow-modal z-50 animate-fade-in overflow-hidden">
-          <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-brand-600" />
-              Access Requests
-            </h3>
-            <span className="text-[11px] font-semibold bg-gray-200 text-gray-600 px-2 py-0.5 rounded-full">
-              {requests.length} new
-            </span>
+        <div className="absolute right-0 mt-2 w-96 bg-white border border-gray-200 rounded-2xl shadow-modal z-50 animate-fade-in overflow-hidden">
+          <div className="p-3 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 bg-gray-200/70 p-0.5 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setTab('activity')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all flex items-center gap-1 ${
+                  tab === 'activity' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <Sparkles className="h-3 w-3 text-brand-600" />
+                Activity ({unreadCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('requests')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all flex items-center gap-1 ${
+                  tab === 'requests' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <ShieldAlert className="h-3 w-3 text-amber-600" />
+                Requests ({requests.length})
+              </button>
+            </div>
+
+            {tab === 'activity' && unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={markAllAsRead}
+                className="text-[11px] font-medium text-brand-600 hover:text-brand-800 flex items-center gap-1"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                Mark all read
+              </button>
+            )}
           </div>
 
-          <div className="max-h-[300px] overflow-y-auto">
-            {requests.length === 0 ? (
+          <div className="max-h-[340px] overflow-y-auto">
+            {tab === 'activity' ? (
+              notifications.length === 0 ? (
+                <div className="p-6 text-center text-sm text-gray-400">
+                  No recent activity notifications.
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {notifications.map((n) => (
+                    <div
+                      key={n._id}
+                      onClick={() => {
+                        if (!n.read) markAsRead(n._id);
+                        if (n.link) {
+                          setIsOpen(false);
+                          navigate(n.link);
+                        }
+                      }}
+                      className={`p-3.5 cursor-pointer transition-colors ${
+                        n.read ? 'bg-white hover:bg-gray-50' : 'bg-brand-50/40 hover:bg-brand-50/70'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-semibold text-gray-900">{n.title}</p>
+                        {!n.read && <span className="w-2 h-2 rounded-full bg-brand-600 mt-1 flex-shrink-0" />}
+                      </div>
+                      <p className="text-xs text-gray-600 mt-0.5">{n.message}</p>
+                      <p className="text-[10px] text-gray-400 mt-1">{formatTime(n.createdAt)}</p>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : requests.length === 0 ? (
               <div className="p-6 text-center text-sm text-gray-400">
-                You have no pending requests.
+                You have no pending access requests.
               </div>
             ) : (
               <div className="divide-y divide-gray-100">
                 {requests.map((req) => (
                   <div key={req._id} className="p-4 hover:bg-gray-50 transition-colors">
                     <p className="text-sm text-gray-800">
-                      <span className="font-semibold text-gray-900">{req.userId?.username}</span> requested <span className="font-medium text-brand-600">{req.requestedRole}</span> access to <span className="font-semibold">{req.documentId?.title}</span>
+                      <span className="font-semibold text-gray-900">{req.userId?.username}</span> requested{' '}
+                      <span className="font-medium text-brand-600">{req.requestedRole}</span> access to{' '}
+                      <span className="font-semibold">{req.documentId?.title}</span>
                     </p>
                     <div className="flex items-center gap-2 mt-3">
                       <button
