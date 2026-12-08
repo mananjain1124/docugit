@@ -3,10 +3,6 @@
 # OfficeGit – Git-Inspired Version-Controlled Document Management and Collaboration System
 ### Version 1.0
 
-**Prepared By:**
-- **Lakshya Jain (TCA2309120)** – Backend, Database, Version Control & Security Lead
-- **Manan Jain (TCA2309123)** – Frontend, UI/UX, Real-Time Integration & QA Lead
-
 **Academic Program:** B.Tech Computer Science & Engineering (Final Year Project)  
 **Date:** December 2026
 

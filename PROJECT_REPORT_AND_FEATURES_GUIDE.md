@@ -2,9 +2,6 @@
 
 **Project Title:** OfficeGit: A Git-Inspired Version-Controlled Document Management and Collaboration System  
 **Degree:** B.Tech Computer Science & Engineering (Final Year Project)  
-**Team Members:**
-- **Lakshya Jain (TCA2309120):** Backend Architecture, MongoDB Atlas Database Design, Git Version-Control Engine & RBAC Security Lead
-- **Manan Jain (TCA2309123):** Frontend React/Tailwind UI/UX, Interactive Conflict Resolution, Real-Time Socket.IO Integration & QA Lead
 
 ---
 

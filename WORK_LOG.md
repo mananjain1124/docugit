@@ -20,7 +20,6 @@
 ---
 
 ### [2026-11-23] Entry 02: Environment Protection & Atlas Diagnostic Setup
-- **Author:** Lakshya Jain & Engineering Mentor
 - **Files Modified:**
   - `server/.gitignore`: Created to prevent `.env` and `node_modules` commits.
   - `.gitignore`: Configured at repository root.
@@ -141,7 +140,6 @@
 ---
 
 ### [2026-12-05] Entry 07: Full Phase 2, Phase 3 & Phase 4 Completion (M1.5, M2.2–M2.4, M3.1–M3.3, M4.1–M4.3)
-- **Author:** Lakshya Jain (Backend/DB/Security), Manan Jain (Frontend/UI/Integration), Engineering Mentor
 - **Tasks Completed:**
   1. **M2.2 & M2.3 – Merge Requests & 3-Way Text Merge Engine:**
      - Built `server/utils/mergeEngine.js` with line-based LCA 3-way merge (`threeWayMerge`) and unresolved conflict-marker validation (`hasConflictMarkers`).
